@@ -1,0 +1,188 @@
+import { BLANK_PLAN, CAFE_PLAN, SAMPLE_PLAN, type FloorPlan } from '../shared/floor.ts'
+import { TRIAL_DAYS, PLANS, type PlanId } from '../shared/config.ts'
+import { EMPTY_SITE, type Site } from '../shared/types.ts'
+import type { Dish, Settings } from '../shared/types.ts'
+import { zonedToUtc, dayIn } from '../shared/time.ts'
+import { DEFAULT_SETTINGS, Fail, hashPass, id, toRestaurant, token, type Ctx } from './core.ts'
+import type { Stmt } from './db.ts'
+import { demoWords } from './demo-words.ts'
+import { acceptOrder, addDiner, menuOf, openVisit, placeOrder } from './service.ts'
+
+export async function syncTables(c: Ctx, rid: string, plan: FloorPlan, planId: PlanId) {
+  if (plan.tables.length > PLANS[planId].tables) throw new Fail(402, `Your ${PLANS[planId].name} plan covers ${PLANS[planId].tables} tables. Upgrade to add more.`)
+  const keep = new Set(plan.tables.map(t => t.id))
+  for (const t of await c.db.all('SELECT id,label FROM tables WHERE rid=? AND live=1', rid)) {
+    if (keep.has(t.id)) continue
+    if ((await c.db.all('SELECT tids FROM visits WHERE rid=? AND closed IS NULL', rid)).some(v => JSON.parse(v.tids).includes(t.id))) throw new Fail(409, `Table ${t.label} has guests now. Close it before removing it.`)
+    if (await c.db.get("SELECT 1 FROM bookings WHERE rid=? AND tid=? AND status='booked' AND ends>?", rid, t.id, Date.now())) throw new Fail(409, `Table ${t.label} has an upcoming booking. Cancel or move it first.`)
+    await c.db.run('UPDATE tables SET live=0 WHERE rid=? AND id=?', rid, t.id)
+  }
+  await c.db.batch(plan.tables.map((t): Stmt => ['INSERT INTO tables(rid,id,label,seats,qr) VALUES(?,?,?,?,?) ON CONFLICT(rid,id) DO UPDATE SET label=excluded.label,seats=excluded.seats,live=1', rid, t.id, t.label, t.seats, token().slice(0, 16)]))
+}
+
+export interface NewRestaurant { name: string; ownerName: string; email: string; password: string; currency: string; tz: string; color?: string; start?: 'hall' | 'cafe' | 'blank' }
+export async function createRestaurant(c: Ctx, n: NewRestaurant) {
+  return await c.db.tx(async () => {
+    if (await c.db.get('SELECT 1 FROM users WHERE email=?', n.email)) throw new Fail(409, 'That email already has an account. Sign in instead.')
+    const rid = id(), base = n.name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'restaurant'
+    let slug = base
+    for (let i = 2; await c.db.get('SELECT 1 FROM restaurants WHERE slug=?', slug); i++) slug = `${base}-${i}`
+    const plan = { hall: SAMPLE_PLAN, cafe: CAFE_PLAN, blank: BLANK_PLAN }[n.start ?? 'cafe']
+    const s: Settings = { ...DEFAULT_SETTINGS, tz: n.tz }
+    await c.db.run('INSERT INTO restaurants(id,slug,name,color,currency,plan,status,trial_ends,settings,floor,created) VALUES(?,?,?,?,?,?,?,?,?,?,?)', rid, slug, n.name, n.color ?? '#ff5a2b', n.currency, 'starter', 'trial', Date.now() + TRIAL_DAYS * 86400e3, JSON.stringify(s), JSON.stringify(plan), Date.now())
+    await syncTables(c, rid, plan, 'starter')
+    await c.db.batch(['Starters', 'Mains', 'Drinks', 'Desserts'].map((x, i): Stmt => ['INSERT INTO categories(id,rid,name,sort) VALUES(?,?,?,?)', id(), rid, x, i]))
+    const uid = id()
+    await c.db.run('INSERT INTO users(id,rid,email,name,pass,role) VALUES(?,?,?,?,?,?)', uid, rid, n.email, n.ownerName, hashPass(n.password), 'owner')
+    return { rid, uid }
+  })
+}
+
+/** Makes the seller's own login when there is none yet. Says whether it made one. */
+export async function ensurePlatform(c: Ctx, email: string, pass: string) {
+  if (await c.db.get("SELECT 1 FROM users WHERE role='platform'")) return false
+  return !!await c.db.run("INSERT INTO users(id,email,name,pass,role) VALUES(?,?,?,?,'platform') ON CONFLICT DO NOTHING", id(), email.toLowerCase(), 'Platform admin', hashPass(pass))
+}
+
+// ---- demo restaurant
+type D = Partial<Omit<Dish, 'id' | 'categoryId' | 'soldOut'>> & { k: string; name: string; price: number; deal?: [string, number] }
+const MENU: Record<string, D[]> = {
+  Starters: [
+    { k: 'tikka', name: 'Paneer Tikka', description: 'Charred paneer, peppers and onion with mint chutney', price: 290, station: 'Tandoor', spice: 2, allergens: ['Dairy'], prepMin: 12, art: { kind: 'skewer', hue: 22 }, popular: true },
+    { k: 'chaat', name: 'Pomegranate Chaat', description: 'Crisp pastry, chickpeas, yoghurt and tamarind', price: 180, station: 'Curry', spice: 1, allergens: ['Gluten', 'Dairy'], prepMin: 6, art: { kind: 'salad', hue: 345 } },
+    { k: 'shorba', name: 'Tomato Shorba', description: 'Roasted tomato broth with cumin', price: 160, station: 'Curry', spice: 1, prepMin: 7, art: { kind: 'soup', hue: 12 } },
+  ],
+  Mains: [
+    { k: 'makhani', name: 'Paneer Makhani', description: 'Paneer in a slow tomato and butter gravy', price: 320, station: 'Curry', spice: 2, allergens: ['Dairy', 'Nuts'], prepMin: 15, sizes: [{ name: 'Half', price: 320 }, { name: 'Full', price: 520 }], art: { kind: 'curry', hue: 18 }, popular: true, deal: ['lassi', 99] },
+    { k: 'dal', name: 'Dal Makhani', description: 'Black lentils simmered overnight', price: 280, station: 'Curry', spice: 1, allergens: ['Dairy'], prepMin: 12, art: { kind: 'curry', hue: 28 } },
+    { k: 'biryani', name: 'Hyderabadi Biryani', description: 'Saffron rice, chicken, fried onion and raita', price: 380, station: 'Curry', spice: 3, allergens: ['Dairy'], veg: false, prepMin: 18, art: { kind: 'rice', hue: 40 }, popular: true },
+    { k: 'kebab', name: 'Seekh Kebab Platter', description: 'Minced lamb kebabs from the tandoor', price: 420, station: 'Tandoor', spice: 2, veg: false, prepMin: 16, art: { kind: 'skewer', hue: 10 } },
+  ],
+  Breads: [
+    { k: 'naan', name: 'Garlic Naan', description: 'Blistered in the tandoor, brushed with butter', price: 70, station: 'Tandoor', spice: 0, allergens: ['Gluten', 'Dairy'], prepMin: 6, art: { kind: 'bread', hue: 36 }, popular: true },
+    { k: 'roti', name: 'Tandoori Roti', description: 'Whole wheat, crisp at the edges', price: 40, station: 'Tandoor', allergens: ['Gluten'], prepMin: 5, art: { kind: 'bread', hue: 30 } },
+  ],
+  Drinks: [
+    { k: 'lassi', name: 'Mango Lassi', description: 'Thick, cold and not too sweet', price: 120, station: 'Drinks', allergens: ['Dairy'], prepMin: 4, art: { kind: 'drink', hue: 42 }, popular: true },
+    { k: 'chai', name: 'Masala Chai', description: 'Cardamom, ginger and clove', price: 60, station: 'Drinks', allergens: ['Dairy'], prepMin: 5, art: { kind: 'cup', hue: 26 } },
+    { k: 'anaar', name: 'Anaar Cooler', description: 'Pomegranate, lime and soda', price: 140, station: 'Drinks', prepMin: 3, art: { kind: 'drink', hue: 345 } },
+  ],
+  Desserts: [
+    { k: 'jamun', name: 'Gulab Jamun', description: 'Two, served warm in rose syrup', price: 80, station: 'Drinks', allergens: ['Dairy', 'Gluten'], prepMin: 4, art: { kind: 'dessert', hue: 16 } },
+    { k: 'kulfi', name: 'Pistachio Kulfi', description: 'Dense frozen milk with pistachio', price: 130, station: 'Drinks', allergens: ['Dairy', 'Nuts'], prepMin: 3, art: { kind: 'dessert', hue: 95 } },
+  ],
+}
+
+const DEMO_SITE: Site = {
+  ...EMPTY_SITE, on: true, headline: 'Dinner from the tandoor, every night', hoursNote: 'The tandoor is lit all evening.',
+  story: 'Anaar means pomegranate. You will find it in the chaat, in the cooler and on the tree by the door.\n\nOur breads go into the clay oven when you order them. The dal has been on since morning. Come hungry, bring friends, and take the long table if there are eight of you.\n\nAnaar House is a sample restaurant.',
+}
+
+/** Fills the demo restaurant afresh. With an age, it does nothing while the demo is younger than that. */
+export async function seedDemo(c: Ctx, olderThan = -1): Promise<string> {
+  return await c.db.tx(async () => {
+    const found = await c.db.get('SELECT * FROM restaurants WHERE demo=1')
+    if (found && found.created >= Date.now() - olderThan) return found.id as string
+    let rid = found?.id as string
+    const settings: Settings = { ...DEFAULT_SETTINGS, taxPct: 5, servicePct: 0, open: '11:00', close: '23:30', tz: 'Asia/Kolkata', wifiName: 'Anaar Guest', wifiPass: 'pomegranate', stations: ['Tandoor', 'Curry', 'Drinks'], address: '14 Lantern Lane (sample address)', phone: '', happy: { on: true, name: 'Sweet deal', from: '00:00', to: '23:59', days: [0, 1, 2, 3, 4, 5, 6], pct: 20, categories: [] }, takeawayOn: true, rewardMode: 'visits', rewardVisits: 6 }
+    if (!found) {
+      rid = (await createRestaurant(c, { name: 'Anaar House', ownerName: 'Meera', email: 'owner@demo.invalid', password: token(), currency: 'INR', tz: 'Asia/Kolkata', start: 'hall' })).rid
+      for (const [name, role] of [['Rahul', 'waiter'], ['Sana', 'waiter'], ['Chef Imran', 'kitchen']] as const)
+        await c.db.run('INSERT INTO users(id,rid,email,name,pass,role) VALUES(?,?,?,?,?,?)', id(), rid, `${id()}@demo.invalid`, name, hashPass(token()), role)
+    }
+    await c.db.batch(['visits', 'bookings', 'orders', 'calls', 'payments', 'reviews', 'members', 'queue', 'dishes', 'categories'].map((t): Stmt => [`DELETE FROM ${t} WHERE rid=?`, rid]))
+    await syncTables(c, rid, SAMPLE_PLAN, 'pro')
+    // Rows are collected first and then sent together, which matters when the database is far away.
+    const key: Record<string, string> = {}, rows: Stmt[] = []
+    for (const l of Object.values(MENU)) for (const d of l) key[d.k] = id()
+    Object.entries(MENU).forEach(([cat, list], ci) => {
+      const cid = id(); if (cat === 'Desserts') settings.happy.categories = [cid]
+      rows.push(['INSERT INTO categories(id,rid,name,sort,tr) VALUES(?,?,?,?,?)', cid, rid, cat, ci, JSON.stringify(demoWords(cat))])
+      list.forEach((d, i) => {
+        const { k, deal, ...x } = d
+        const sizes = (x.sizes ?? []).map(s => ({ ...s, price: s.price * 100 }))
+        rows.push(['INSERT INTO dishes(id,rid,cid,data,sort) VALUES(?,?,?,?,?)', key[k], rid, cid, JSON.stringify({ description: '', spice: 0, allergens: [], veg: true, popular: false, photo: null, ...x, tr: demoWords(k), sizes, price: x.price * 100, dealDishId: deal ? key[deal[0]] : null, dealPrice: deal ? deal[1] * 100 : null }), ci * 100 + i])
+      })
+    })
+    settings.rewardDishId = key.lassi
+    await c.db.batch(rows.splice(0))
+    await c.db.run("UPDATE restaurants SET demo=1,plan='pro',status='active',name='Anaar House',tagline='Tandoor and slow curries',color='#ff5a2b',logo=NULL,hall_photo=NULL,site=?,settings=?,floor=?,created=? WHERE id=?", JSON.stringify(DEMO_SITE), JSON.stringify(settings), JSON.stringify(SAMPLE_PLAN), Date.now(), rid)
+
+    // two weeks of sample history for the owner's charts, customers and replay
+    let seed = 7
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, pick = <T,>(l: readonly T[]) => l[Math.floor(rnd() * l.length)]
+    const now = Date.now(), all = (await menuOf(c, rid)).dishes, MIN = 60e3
+    const r = toRestaurant((await c.db.get('SELECT * FROM restaurants WHERE id=?', rid))!)
+    const rush = [12, 13, 13, 14, 18, 19, 19, 20, 20, 20, 21, 21], pad = (n: number) => String(n).padStart(2, '0')
+    const regulars = ['Nadia', 'Vikram', 'Sofia', 'Imtiaz', 'Elena', 'Karan', 'Aisha', 'Tom', 'Reem', 'Lucas'].map((name, i) => ({ name, phone: `000000010${i}`, visits: 0, spent: 0, last: 0 }))
+    const waiters = (await c.db.all("SELECT id FROM users WHERE rid=? AND role='waiter'", rid)).map(u => u.id as string)
+    let num = 100
+    for (let d = 14; d >= 0; d--) {
+      const day = dayIn(now - d * 86400e3, settings.tz), wd = new Date(day + 'T12:00Z').getUTCDay(), busy = new Map<string, number>()
+      const n = Math.round((wd === 5 || wd === 6 ? 40 : 28) + rnd() * 8)
+      const arrivals = Array.from({ length: n }, () => zonedToUtc(day, `${pad(pick(rush))}:${pad(Math.floor(rnd() * 60))}`, settings.tz)).sort((x, y) => x - y)
+      for (const at of arrivals) {
+        const party = 1 + Math.floor(rnd() * 5), slow = rnd() < 0.12, closed = at + (38 + rnd() * 30 + (slow ? 14 : 0)) * MIN
+        // Anything still running now is drawn by the service in progress below.
+        if (closed > now - 70 * MIN) continue
+        const t = SAMPLE_PLAN.tables.filter(x => x.seats >= party && (busy.get(x.id) ?? 0) < at).sort((x, y) => x.seats - y.seats || rnd() - 0.5)[0]
+        if (!t) continue
+        busy.set(t.id, closed + 4 * MIN)
+        const vid = id(), oid = id(), ordered = at + (4 + rnd() * 5) * MIN, accepted = ordered + (slow && rnd() < 0.5 ? 6 + rnd() * 4 : 0.5 + rnd()) * MIN, due = accepted + 15 * MIN, ready = due + (slow ? 6 + rnd() * 9 : -6 + rnd() * 7) * MIN
+        rows.push(['INSERT INTO visits(id,rid,tids,guests,opened,closed) VALUES(?,?,?,?,?,?)', vid, rid, JSON.stringify([t.id]), party, at, closed])
+        rows.push(["INSERT INTO orders(id,rid,vid,number,status,created,accepted,due) VALUES(?,?,?,?,'accepted',?,?,?)", oid, rid, vid, ++num, ordered, accepted, due])
+        let sum = 0
+        for (let j = 0; j < 2 + party; j++) {
+          const x = pick(all), q = x.price < 10000 ? 2 : 1, p = x.sizes[0]?.price ?? x.price
+          sum += p * q
+          rows.push(["INSERT INTO items(id,oid,dish,name,size,price,qty,station,status,ready,served) VALUES(?,?,?,?,?,?,?,?,'served',?,?)", id(), oid, x.id, x.name, x.sizes[0]?.name ?? null, p, q, x.station, ready, ready + (1 + rnd() * 2) * MIN])
+        }
+        if (rnd() < 0.4) { const from = at + rnd() * 25 * MIN, wait = (rnd() < 0.15 ? 4 + rnd() * 6 : 0.5 + rnd() * 1.6) * MIN; rows.push(['INSERT INTO calls(id,rid,vid,tid,kind,created,assigned,assigned_at,done) VALUES(?,?,?,?,?,?,?,?,?)', id(), rid, vid, t.id, pick(['water', 'waiter', 'napkins']), from, pick(waiters), from + wait / 2, from + wait]) }
+        rows.push(["INSERT INTO calls(id,rid,vid,tid,kind,created,done) VALUES(?,?,?,?,'bill',?,?)", id(), rid, vid, t.id, closed - 5 * MIN, closed - 3 * MIN])
+        const total = sum + Math.round(sum * 0.05)
+        rows.push(["INSERT INTO payments(id,rid,vid,amount,tip,method,status,created) VALUES(?,?,?,?,?,?,'confirmed',?)", id(), rid, vid, total, rnd() > 0.5 ? Math.round(sum * 0.1) : 0, pick(['cash', 'card', 'wallet', 'card']), closed - 3 * MIN])
+        if (rnd() < 0.2) { const m = pick(regulars); m.visits++; m.spent += total; m.last = closed }
+      }
+    }
+    for (const m of regulars) if (m.visits) rows.push(['INSERT INTO members(rid,phone,name,points,stamps,visits,spent,last) VALUES(?,?,?,?,?,?,?,?)', rid, m.phone, m.name, Math.floor(m.spent / 1000) % 200, m.visits % 6, m.visits, m.spent, m.last])
+
+    await c.db.batch(rows.splice(0))
+
+    // a service in progress
+    const item = (k: string, qty = 1, dinerId: string | null = null) => { const d = all.find(x => x.id === key[k])!; return { dishId: d.id, size: d.sizes[0]?.name ?? null, qty, note: '', dinerId } }
+    const sit = async (t: string, names: string[], agoMin: number) => {
+      const v = await openVisit(c, rid, t, names.length)
+      const ds: string[] = []; for (const n of names) ds.push((await addDiner(c, v, n)).did)
+      await c.db.run('UPDATE visits SET opened=? WHERE id=?', now - agoMin * 60000, v.id)
+      return { v, ds }
+    }
+    const order = async (vid: string, list: ReturnType<typeof item>[], agoMin: number, state: 'placed' | 'cooking' | 'served') => {
+      const oid = await placeOrder(c, r, vid, list, state !== 'placed'), back = agoMin * 60000
+      await c.db.run('UPDATE orders SET created=created-?, accepted=accepted-?, due=due-? WHERE id=?', back, back, back, oid)
+      if (state === 'served') await c.db.run("UPDATE items SET status='served',ready=? WHERE oid=?", now - 60000, oid)
+    }
+    const a = await sit('t1', ['Dev', 'Isha', 'Omar'], 48); await order(a.v.id, [item('biryani', 2, a.ds[0]), item('naan', 3, a.ds[1]), item('lassi', 2, a.ds[2])], 40, 'served')
+    const b = await sit('t4', ['Kabir', 'Noor'], 22); await order(b.v.id, [item('kebab', 1, b.ds[0]), item('dal', 1, b.ds[1]), item('roti', 4, b.ds[1])], 13, 'cooking')
+    const e = await sit('t7', ['Farah', 'Arjun', 'Leena', 'Vik', 'Zoya', 'Sam'], 31); await order(e.v.id, [item('tikka', 2, e.ds[0]), item('makhani', 3, e.ds[2]), item('naan', 6, e.ds[1]), item('anaar', 4, e.ds[3])], 3, 'cooking')
+    const f = await sit('t8', ['Priya', 'Hamza'], 5); await order(f.v.id, [item('chaat', 2, f.ds[0]), item('chai', 2, f.ds[1])], 1, 'placed')
+    const g = await sit('t10', ['Tara', 'Neil'], 63); await order(g.v.id, [item('makhani', 1, g.ds[0]), item('naan', 2, g.ds[1]), item('jamun', 1, g.ds[1])], 50, 'served')
+    await c.db.run("INSERT INTO calls(id,rid,vid,tid,kind,created) VALUES(?,?,?,?,'bill',?)", id(), rid, g.v.id, 't10', now - 70000)
+    const h = await sit('t3', ['Yusuf', 'Ana'], 35); await order(h.v.id, [item('shorba', 2, h.ds[0]), item('biryani', 1, h.ds[1])], 28, 'served')
+    await c.db.run("INSERT INTO calls(id,rid,vid,tid,kind,created) VALUES(?,?,?,?,'water',?)", id(), rid, h.v.id, 't3', now - 25000)
+    const book = async (t: string, name: string, party: number, inMin: number, note = '') => c.db.run("INSERT INTO bookings(id,rid,code,tid,name,phone,party,starts,ends,status,note) VALUES(?,?,?,?,?,?,?,?,?,'booked',?)", id(), rid, token().slice(0, 8), t, name, '000 000 0000', party, now + inMin * 60000, now + (inMin + 90) * 60000, note)
+    await book('t6', 'Rehan', 4, 35, 'Birthday, please add candles'); await book('t12', 'Maya', 3, 60); await book('t9', 'Joseph', 2, 150)
+    for (const [name, party, ago] of [['Anita', 2, 14], ['Faisal', 4, 9], ['Grace', 3, 2]] as const) await c.db.run("INSERT INTO queue(id,rid,code,name,phone,party,status,created) VALUES(?,?,?,?,'',?,'waiting',?)", id(), rid, token().slice(0, 16), name, party, now - ago * 60000)
+    // Takeaway orders at each stage. Guests are made up and have no phone number.
+    const away = async (name: string, list: ReturnType<typeof item>[], inMin: number, state: 'placed' | 'cooking' | 'ready', agoMin: number) => {
+      const vid = id()
+      await c.db.run("INSERT INTO visits(id,rid,tids,guests,opened) VALUES(?,?,'[]',0,?)", vid, rid, now - agoMin * MIN)
+      await c.db.run('INSERT INTO takeaway(vid,rid,code,name,phone,pickup,asap) VALUES(?,?,?,?,?,?,?)', vid, rid, token().slice(0, 16), name, '', now + inMin * MIN, inMin < 60 ? 1 : 0)
+      const oid = await placeOrder(c, r, vid, list, false); await c.db.run('UPDATE orders SET created=? WHERE id=?', now - agoMin * MIN, oid)
+      if (state !== 'placed') await acceptOrder(c, r, oid)
+      if (state === 'ready') await c.db.run("UPDATE items SET status='ready',ready=? WHERE oid=?", now - MIN, oid)
+    }
+    await away('Bilal', [item('biryani', 2), item('kulfi', 2)], 4, 'ready', 22); await away('Hana', [item('makhani', 1), item('roti', 3)], 14, 'cooking', 9)
+    await away('George', [item('kebab', 2), item('naan', 4), item('lassi', 2)], 25, 'placed', 1); await away('Mina', [item('dal', 2), item('naan', 4)], 130, 'cooking', 30)
+    return rid
+  })
+}

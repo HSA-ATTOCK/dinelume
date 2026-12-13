@@ -1,0 +1,16 @@
+.designer { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; height: 100%; min-height: 0; }
+.designer-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; }
+.designer-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.designer-canvas { flex: 1; min-height: 340px; background: radial-gradient(70% 70% at 50% 50%, #351a29, #1b1019); border-radius: 22px; overflow: hidden; position: relative; }
+.designer-canvas > svg { width: 100%; height: 100%; position: absolute; inset: 0; touch-action: none; user-select: none; }
+.designer-canvas > .hall { position: absolute; inset: 0; }
+.designer-canvas .grab { cursor: grab; } .designer-canvas .grab:active { cursor: grabbing; } .designer-canvas .size { cursor: nwse-resize; }
+.designer-side { overflow-y: auto; display: grid; gap: 28px; align-content: start; background: var(--panel); border-radius: 22px; padding: 20px; }
+.designer-side h3 { font-size: 1.1rem; }
+.adders { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .adders button { background: var(--raised); border-radius: 14px; padding: 10px 8px; font-weight: 600; font-size: .92rem; } .adders button:hover { background: var(--high); } .adders svg { height: 64px; margin: auto; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; } .chips button { min-height: 42px; padding: 6px 14px; border-radius: 12px; background: var(--raised); font-weight: 600; font-size: .95rem; } .chips button:hover { background: var(--high); } .chips button[aria-pressed=true] { background: var(--brand); color: var(--on-brand); }
+@media (max-width: 900px) { .designer { grid-template-columns: minmax(0, 1fr); height: auto; } .designer-canvas { height: 56svh; flex: none; } }
+.drop { display: grid; justify-items: center; gap: 8px; text-align: center; padding: 60px 24px; border: 2px dashed var(--line); border-radius: 22px; cursor: pointer; } .drop:hover { background: var(--panel); } .drop span { color: var(--dim); max-width: 46ch; } .drop:focus-within { outline: 3px solid var(--accent); }
+.trace { width: 100%; max-height: 58vh; background: #0a0509; border-radius: 18px; touch-action: none; user-select: none; }
+.trace-mini { display: grid; grid-template-columns: 170px 1fr; gap: 16px; align-items: center; } .trace-mini svg { height: 120px; }
+@media (max-width: 600px) { .designer-bar .dim { order: 9; flex-basis: 100%; } .designer-bar .btn-main { flex: 1; } .designer-canvas { height: 92vw; min-height: 0; } }

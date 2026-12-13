@@ -1,0 +1,20 @@
+const P = {
+  bell: 'M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15zM10 21h4', water: 'M12 3s6.5 7 6.5 11.5a6.5 6.5 0 0 1-13 0C5.5 10 12 3 12 3z', napkin: 'M4 5h16v14H4zM4 5l16 14M12 12l8-7',
+  bill: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', bag: 'M5 8h14l-1 13H6zM9 8V6a3 3 0 0 1 6 0v2', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', check: 'M5 12.5l4.5 4.5L19 7', x: 'M6 6l12 12M18 6L6 18',
+  fire: 'M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 1.5-2 .5-6 2-9.5z', clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3.5 2', user: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4.5 21a7.5 7.5 0 0 1 15 0',
+  users: 'M9 5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM2.5 20a6.5 6.5 0 0 1 13 0M16 5.5a3.3 3.3 0 0 1 0 6.2M18 14.5a6.5 6.5 0 0 1 3.5 5.5', book: 'M12 6c-2-1.5-5-2-8-2v14c3 0 6 .5 8 2 2-1.5 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14',
+  globe: 'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M3 12h18M12 3c5 5 5 13 0 18c-5-5-5-13 0-18', plan: 'M4 4h16v16H4zM4 14h7M11 20v-6M14 4v6h6', map: 'M3 9l9-5 9 5-9 5zM3 9v6l9 5 9-5V9M12 14v6', chart: 'M4 20V11M10 20V4M16 20v-6M21 20H3', calendar: 'M4 6h16v15H4zM4 10.5h16M8 3v4M16 3v4', qr: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM18 14h2M14 18v2',
+  gear: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1', out: 'M14 4H5v16h9M10 12h11M17 8l4 4-4 4',
+  game: 'M7 8h10a5 5 0 0 1 5 5v1a3.5 3.5 0 0 1-6.5 1.5h-7A3.5 3.5 0 0 1 2 14v-1a5 5 0 0 1 5-5zM7 10.5v3M5.5 12h3M16 11v.01M18 13v.01', gift: 'M4 11h16v10H4zM3 7h18v4H3zM12 7v14M12 7S10.5 3 8 3 5.5 7 8 7zM12 7s1.5-4 4-4 2.5 4 0 4z',
+  wifi: 'M3 9.5a13 13 0 0 1 18 0M6 13a8.5 8.5 0 0 1 12 0M9 16.3a4.3 4.3 0 0 1 6 0M12 19.5v.01', star: 'M12 3.5l2.6 5.5 6 .8-4.4 4.2 1.1 6-5.3-3-5.3 3 1.1-6L3.4 9.8l6-.8z', search: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5L21 21',
+  right: 'M9 5l7 7-7 7', left: 'M15 5l-7 7 7 7', chili: 'M17 7c1 7-5 13-13 12 5-1 7-4 8-9 .5-3 4-4.5 5-3zM15.5 6.5C15.5 4.5 17 3 19 3', leaf: 'M5 19C4 10 10 4 20 4c0 10-6 16-15 15zM5 19l8-8', camera: 'M4 8h3.5L9 5.5h6L16.5 8H20v12H4zM12 10.5a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6z',
+  undo: 'M9 6L4 11l5 5M4 11h10a6 6 0 0 1 0 9h-2', redo: 'M15 6l5 5-5 5M20 11H10a6 6 0 0 0 0 9h2', rotate: 'M19 12a7 7 0 1 1-2.5-5.4M17 3v4h-4', trash: 'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6', copy: 'M9 9h11v11H9zM15 9V4H4v11h5', move: 'M4 12h15M14 7l5 5-5 5', merge: 'M4 5c6 0 6 7 12 7M4 19c6 0 6-7 12-7M13 8l4 4-4 4',
+  sound: 'M4 10v4h4l5 4V6L8 10zM16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11', mute: 'M4 10v4h4l5 4V6L8 10zM17 10l4 4M21 10l-4 4', download: 'M12 4v11M7.5 11l4.5 4.5 4.5-4.5M4 20h16', refresh: 'M20 11a8 8 0 0 0-14-4.5L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4.5l2-2.5M20 20v-5h-5',
+  card: 'M3 6h18v12H3zM3 10h18M6.5 15h4', cash: 'M3 7h18v10H3zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM6 12v.01M18 12v.01', bank: 'M3 9.5L12 4l9 5.5zM5 10v8M10 10v8M14 10v8M19 10v8M3 20h18', wallet: 'M7 3h10v18H7zM11 18h2', chef: 'M7 13a4 4 0 1 1 1.5-7.5 4 4 0 0 1 7 0A4 4 0 1 1 17 13v7H7zM7 17h10', eye: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z', print: 'M7 9V3h10v6M7 17H4V9h16v8h-3M7 14h10v7H7z', more: 'M5 12v.01M12 12v.01M19 12v.01',
+  play: 'M8 5l11 7-11 7z', pause: 'M8 5v14M16 5v14', phone: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A15 15 0 0 1 3 6a2 2 0 0 1 2-2z', words: 'M3 6h11M8.5 3.5V6M12 6c-1 4-4.5 7.5-8.5 9M6 9.5c1.500 2.500 4 4.500 6.500 5.500M12.500 20.500l4.250-10 4.250 10M14 17h5.500',
+}
+export type IconName = keyof typeof P
+export const Icon = ({ n, size = 20 }: { n: IconName; size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={P[n]} /></svg>
+)
+export const StarShape = ({ size = 24, on = true }: { size?: number; on?: boolean }) => <svg width={size} height={size} viewBox="0 0 24 24" fill={on ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true"><path d={P.star} /></svg>

@@ -1,0 +1,76 @@
+import { createContext, lazy, Suspense, useContext, useEffect, useState, type ReactNode } from 'react'
+import { Navigate, NavLink, Route, Routes, useNavigate } from 'react-router'
+import type { Me, Menu, Role, StaffState } from '../../shared/types.ts'
+import { api, useLive } from '../lib/api.ts'
+import { brandVars } from '../lib/color.ts'
+import { chime, setSound, soundOn } from '../lib/sound.ts'
+import { Icon, type IconName } from '../lib/icons.tsx'
+import { IconButton, Mark, Problem, Button, Sheet, Spinner, usePageTitle } from '../lib/ui.tsx'
+import { stageOf } from './stage.ts'
+import './staff.css'
+
+const Floor = lazy(() => import('./Floor.tsx')), Kitchen = lazy(() => import('./Kitchen.tsx')), Bookings = lazy(() => import('./Bookings.tsx')), Overview = lazy(() => import('./Overview.tsx'))
+const Takeaways = lazy(() => import('./Takeaways.tsx')), Languages = lazy(() => import('./Languages.tsx')), Customers = lazy(() => import('./Customers.tsx')), Replay = lazy(() => import('./Replay.tsx'))
+const MenuAdmin = lazy(() => import('./MenuAdmin.tsx')), HallPage = lazy(() => import('./HallPage.tsx')), Codes = lazy(() => import('./Codes.tsx')), WebsitePage = lazy(() => import('./WebsitePage.tsx')), Team = lazy(() => import('./Team.tsx')), SettingsPage = lazy(() => import('./SettingsPage.tsx'))
+
+interface Ctx { s: StaffState; menu: Menu; me: Me; refreshMe: () => void }
+const StaffCtx = createContext<Ctx | null>(null)
+export const useStaff = () => useContext(StaffCtx)!
+
+const ALL: Role[] = ['owner', 'manager', 'waiter', 'kitchen'], BOSS: Role[] = ['owner', 'manager'], HALL: Role[] = ['owner', 'manager', 'waiter']
+const NAV: { to: string; icon: IconName; name: string; roles: Role[] }[] = [
+  { to: '/app', icon: 'chart', name: 'Today', roles: BOSS }, { to: '/app/floor', icon: 'map', name: 'Floor', roles: HALL }, { to: '/app/kitchen', icon: 'chef', name: 'Kitchen', roles: ALL }, { to: '/app/bookings', icon: 'calendar', name: 'Bookings', roles: HALL }, { to: '/app/takeaway', icon: 'bag', name: 'Takeaway', roles: HALL },
+  { to: '/app/menu', icon: 'book', name: 'Menu', roles: BOSS }, { to: '/app/languages', icon: 'words', name: 'Languages', roles: BOSS }, { to: '/app/customers', icon: 'gift', name: 'Customers', roles: BOSS }, { to: '/app/replay', icon: 'play', name: 'Replay', roles: BOSS }, { to: '/app/hall', icon: 'plan', name: 'Hall map', roles: BOSS }, { to: '/app/codes', icon: 'qr', name: 'Table codes', roles: BOSS }, { to: '/app/website', icon: 'globe', name: 'Website', roles: BOSS }, { to: '/app/team', icon: 'users', name: 'Team', roles: ['owner'] }, { to: '/app/settings', icon: 'gear', name: 'Settings', roles: ['owner'] },
+]
+
+export default function Staff() {
+  const [me, setMe] = useState<Me | null | undefined>(), go = useNavigate()
+  const load = () => { api<{ me: Me | null }>('/me').then(r => setMe(r.me), () => setTimeout(load, 3000)) }
+  useEffect(load, [])
+  if (me === undefined) return <div style={{ height: '100dvh' }}><Spinner text="Opening the restaurant" /></div>
+  if (!me) return <Navigate to="/login" replace />
+  if (me.role === 'platform' || !me.restaurant) return <Navigate to="/platform" replace />
+  return <Shell me={me} refreshMe={load} onOut={async () => { await api('/logout', {}).catch(() => {}); go('/login') }} />
+}
+
+function Shell({ me, refreshMe, onOut }: { me: Me; refreshMe: () => void; onOut: () => void }) {
+  const { state: s, menu, error, online } = useLive<StaffState, Menu>('/staff', k => {
+    if (k === 'call' || k === 'pay') { if (me.role !== 'kitchen') chime('call') } else if (k === 'queue') { if (me.role !== 'kitchen') chime('order') } else if (k === 'order') chime('order'); else if (k === 'ready' && me.role !== 'kitchen') chime('ready')
+  })
+  const [sound, setS] = useState(soundOn), [more, setMore] = useState(false), nav = NAV.filter(n => n.roles.includes(me.role)), small = nav.length > 5 ? nav.slice(0, 4) : nav
+  if (error?.status === 401) return <Navigate to="/login" replace />
+  if (!s || !menu) return <div style={{ height: '100dvh' }}><Spinner text={online ? 'Opening the restaurant' : 'Waiting for a connection'} /></div>
+  const alerts = s.calls.filter(c => !c.assignedTo).length + s.visits.filter(v => !v.takeaway).reduce((n, v) => n + v.orders.filter(o => o.status === 'placed').length + v.payments.filter(p => p.status === 'pending').length, 0)
+  const badge: Record<string, number> = { '/app/floor': alerts, '/app/takeaway': s.visits.filter(v => v.takeaway && stageOf(v) !== 'cooking').length }
+  const link = (n: (typeof NAV)[number], close?: () => void) => <NavLink key={n.to} to={n.to} end={n.to === '/app'} onClick={close}><Icon n={n.icon} size={22} /><span>{n.name}</span>{badge[n.to] > 0 && <em aria-label={`${badge[n.to]} waiting`}>{badge[n.to]}</em>}</NavLink>
+  const toggle = () => { setSound(!sound); setS(!sound); if (!sound) chime('ready') }
+  return (
+    <StaffCtx value={{ s, menu, me, refreshMe }}>
+      <div className="staff" style={brandVars(s.restaurant.color)}>
+        {!online && <div className="offline" role="status">Reconnecting. What you see may be out of date.</div>}
+        <aside className="side">
+          <div className="side-top">{s.restaurant.logo ? <img src={s.restaurant.logo} alt="" /> : <Mark size={30} />}<b>{s.restaurant.name}</b></div>
+          <nav aria-label="Main">{nav.map(n => link(n))}</nav>
+          <div className="side-foot"><span className="grow"><b>{me.name}</b><small className="dim">{{ owner: 'Owner', manager: 'Manager', waiter: 'Waiter', kitchen: 'Kitchen', platform: '' }[me.role]}</small></span><IconButton n={sound ? 'sound' : 'mute'} label={sound ? 'Turn sound off' : 'Turn sound on'} onClick={toggle} /><IconButton n="out" label="Sign out" onClick={onOut} /></div>
+        </aside>
+        <div className="staff-main">
+          {s.blocked && <p className="blocked" role="alert">{s.blocked} Guests cannot order until it is renewed. Your data is safe.</p>}
+          <Suspense fallback={<Spinner />}><Routes>
+            <Route index element={BOSS.includes(me.role) ? <Overview /> : <Navigate to={me.role === 'kitchen' ? '/app/kitchen' : '/app/floor'} replace />} />
+            {HALL.includes(me.role) && <><Route path="floor" element={<Floor />} /><Route path="bookings" element={<Bookings />} /><Route path="takeaway" element={<Takeaways />} /></>}
+            <Route path="kitchen" element={<Kitchen />} />
+            {BOSS.includes(me.role) && <><Route path="menu" element={<MenuAdmin />} /><Route path="languages" element={<Languages />} /><Route path="customers" element={<Customers />} /><Route path="replay" element={<Replay />} /><Route path="hall" element={<HallPage />} /><Route path="codes" element={<Codes />} /><Route path="website" element={<WebsitePage />} /></>}
+            {me.role === 'owner' && <><Route path="team" element={<Team />} /><Route path="settings" element={<SettingsPage />} /></>}
+            <Route path="*" element={<Problem title="Not available" text="Your login does not have access to this page."><Button kind="main" onClick={() => history.back()}>Go back</Button></Problem>} />
+          </Routes></Suspense>
+        </div>
+        <nav className="tabbar" aria-label="Main">{small.map(n => link(n))}<button type="button" onClick={() => setMore(true)}><Icon n="more" size={22} /><span>More</span>{nav.some(n => !small.includes(n) && badge[n.to] > 0) && <em aria-label="Something is waiting">{badge['/app/takeaway']}</em>}</button></nav>
+        <Sheet open={more} onClose={() => setMore(false)} title={s.restaurant.name}><div className="more-list">{nav.filter(n => !small.includes(n)).map(n => link(n, () => setMore(false)))}<button type="button" onClick={toggle}><Icon n={sound ? 'sound' : 'mute'} size={22} />{sound ? 'Sound is on' : 'Sound is off'}</button><button type="button" onClick={onOut}><Icon n="out" size={22} />Sign out {me.name}</button></div></Sheet>
+      </div>
+    </StaffCtx>
+  )
+}
+export function Page({ title, actions, children, fill }: { title: string; actions?: ReactNode; children: ReactNode; fill?: boolean }) {
+  usePageTitle(title)
+  return <main className={`s-page ${fill ? 'fill' : ''}`}><header className="s-head"><h1>{title}</h1>{actions && <div className="row wrap">{actions}</div>}</header>{children}</main>
+}

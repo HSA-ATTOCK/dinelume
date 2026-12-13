@@ -1,0 +1,44 @@
+import { useState } from 'react'
+import type { Dish } from '../../shared/types.ts'
+import { digits, money, toMajor, toMinor } from '../../shared/money.ts'
+import { api } from '../lib/api.ts'
+import { ART_KINDS, DishArt, DishPic } from '../lib/DishArt.tsx'
+import { Button, Empty, Field, IconButton, Sheet, shrinkPhoto, Switch, useAct } from '../lib/ui.tsx'
+import { Page, useStaff } from './Staff.tsx'
+
+const ALLERGENS = ['Dairy', 'Nuts', 'Gluten', 'Egg', 'Soy', 'Fish', 'Shellfish', 'Sesame', 'Mustard']
+const blank = (categoryId: string, station: string): Omit<Dish, 'id' | 'soldOut'> => ({ categoryId, name: '', description: '', price: 0, station, spice: 0, allergens: [], veg: true, sizes: [], art: { kind: 'curry', hue: 20 }, photo: null, prepMin: 12, dealDishId: null, dealPrice: null, popular: false })
+export default function MenuAdmin() {
+  const { s, menu } = useStaff(), { act, busy } = useAct(), [edit, setEdit] = useState<Partial<Dish> & Omit<Dish, 'id' | 'soldOut'> | null>(null), [sec, setSec] = useState<{ id?: string; name: string } | null>(null), cur = s.restaurant.currency
+  return <Page title="Menu" actions={<Button icon="plus" onClick={() => setSec({ name: '' })}>Add a section</Button>}>
+    {!menu.categories.length && <Empty icon="book" title="Start your menu" text="Add a section such as Starters, then fill it with dishes." />}
+    {menu.categories.map(c => { const list = menu.dishes.filter(d => d.categoryId === c.id); return <section key={c.id} className="m-sec"><header className="row between wrap"><h2>{c.name}</h2><div className="row"><Button small kind="ghost" onClick={() => setSec(c)}>Rename</Button>{!list.length && <IconButton n="trash" label={`Delete ${c.name}`} onClick={() => act(() => api(`/staff/category/${c.id}/delete`, {}))} />}<Button small icon="plus" onClick={() => setEdit(blank(c.id, s.restaurant.settings.stations[0]))}>Add a dish</Button></div></header>
+      <ul className="m-list">{list.map(d => <li key={d.id} className={d.soldOut ? 'out' : ''}><button type="button" onClick={() => setEdit(d)}><span className="m-art"><DishPic dish={d} /></span><span className="grow"><b>{d.name}</b><small className="dim num">{d.sizes.length ? d.sizes.map(z => `${z.name} ${money(z.price, cur)}`).join(', ') : money(d.price, cur)}, {d.station}</small></span></button><Switch on={!d.soldOut} label={d.soldOut ? 'Sold out' : 'On'} onChange={v => act(() => api('/staff/soldout', { dishId: d.id, soldOut: !v }))} /></li>)}</ul></section> })}
+    <Sheet open={!!sec} onClose={() => setSec(null)} title={sec?.id ? 'Rename section' : 'New section'}>{sec && <form className="stack" onSubmit={async e => { e.preventDefault(); if (await act(() => api('/staff/category', { id: sec.id, name: sec.name }))) setSec(null) }}><Field label="Section name"><input required maxLength={30} value={sec.name} onChange={e => setSec({ ...sec, name: e.target.value })} /></Field><Button type="submit" kind="main" disabled={busy}>Save section</Button></form>}</Sheet>
+    <Sheet open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? 'Edit dish' : 'New dish'} wide>{edit && <DishForm key={edit.id ?? 'new'} d0={edit} onDone={() => setEdit(null)} />}</Sheet>
+  </Page>
+}
+
+function DishForm({ d0, onDone }: { d0: Partial<Dish> & Omit<Dish, 'id' | 'soldOut'>; onDone: () => void }) {
+  const { s, menu } = useStaff(), cur = s.restaurant.currency, { act, busy } = useAct(), step = 10 ** -digits(cur), M = (n: number | null) => (n === null ? '' : String(toMajor(n, cur)))
+  const [d, set] = useState(d0), [price, setPrice] = useState(d0.price ? M(d0.price) : ''), [sizes, setSizes] = useState(d0.sizes.map(z => ({ name: z.name, price: M(z.price) }))), [deal, setDeal] = useState(M(d0.dealPrice)), [sure, setSure] = useState(false)
+  const up = (f: Partial<typeof d>) => set(x => ({ ...x, ...f })), stations = [...new Set([...s.restaurant.settings.stations, d.station])]
+  const save = (e: React.FormEvent) => { e.preventDefault(); void act(() => { const { soldOut: _, ...b } = d; return api('/staff/dish', { ...b, sizes: sizes.map(z => ({ name: z.name, price: toMinor(+z.price, cur) })), price: sizes.length ? Math.min(...sizes.map(z => toMinor(+z.price, cur))) : toMinor(+price, cur), dealPrice: d.dealDishId ? toMinor(+deal || 0, cur) : null }) }, 'Dish saved').then(ok => ok && onDone()) }
+  return <form className="dish-form" onSubmit={save}>
+    <div className="stack look"><div className="look-art"><DishPic dish={d} /></div>
+      <label className={`btn btn-soft small ${busy ? 'busy' : ''}`}><input type="file" accept="image/*" className="sr" onChange={e => { const f = e.target.files?.[0]; if (f) void act(async () => up({ photo: (await api('/staff/upload', { data: await shrinkPhoto(f, 900) })).url })) }} />{d.photo ? 'Change photo' : 'Add a photo'}</label>
+      {d.photo ? <Button small kind="ghost" onClick={() => up({ photo: null })}>Use a drawing instead</Button> : <><div className="kinds">{ART_KINDS.map(k => <button type="button" key={k} aria-label={k} aria-pressed={d.art.kind === k} onClick={() => up({ art: { ...d.art, kind: k } })}><DishArt art={{ kind: k, hue: d.art.hue }} /></button>)}</div><Field label="Colour"><input type="range" min={0} max={360} value={d.art.hue} onChange={e => up({ art: { ...d.art, hue: +e.target.value } })} /></Field></>}</div>
+    <div className="fields">
+      <Field label="Name"><input required maxLength={60} value={d.name} onChange={e => up({ name: e.target.value })} /></Field>
+      <Field label="Description"><textarea maxLength={200} value={d.description} onChange={e => up({ description: e.target.value })} /></Field>
+      {!sizes.length && <Field label={`Price (${cur})`}><input type="number" inputMode="decimal" required min={0} step={step} value={price} onChange={e => setPrice(e.target.value)} /></Field>}
+      {sizes.map((z, i) => <div key={i} className="row" style={{ alignItems: 'end' }}><Field label="Size"><input required maxLength={20} value={z.name} placeholder="Half" onChange={e => setSizes(l => l.map((x, k) => k === i ? { ...x, name: e.target.value } : x))} /></Field><Field label={`Price (${cur})`}><input type="number" inputMode="decimal" required min={0} step={step} value={z.price} onChange={e => setSizes(l => l.map((x, k) => k === i ? { ...x, price: e.target.value } : x))} /></Field><IconButton n="trash" label="Remove size" onClick={() => setSizes(l => l.filter((_, k) => k !== i))} /></div>)}
+      {sizes.length < 6 && <Button small icon="plus" onClick={() => setSizes(l => [...l, { name: '', price: l.length ? '' : price }])}>{sizes.length ? 'Add another size' : 'Sell in sizes'}</Button>}
+      <div className="fields two"><Field label="Section"><select value={d.categoryId} onChange={e => up({ categoryId: e.target.value })}>{menu.categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field><Field label="Kitchen station"><select value={d.station} onChange={e => up({ station: e.target.value })}>{stations.map(x => <option key={x}>{x}</option>)}</select></Field><Field label="Minutes to make"><input type="number" required min={1} max={180} value={d.prepMin || ''} onChange={e => up({ prepMin: +e.target.value })} /></Field><Field label="Spice"><select value={d.spice} onChange={e => up({ spice: +e.target.value })}>{['Not spicy', 'Mild', 'Medium', 'Hot'].map((x, i) => <option key={x} value={i}>{x}</option>)}</select></Field></div>
+      <div className="field"><span>Allergens</span><div className="chips">{[...new Set([...ALLERGENS, ...d.allergens])].map(a => <button type="button" key={a} aria-pressed={d.allergens.includes(a)} onClick={() => up({ allergens: d.allergens.includes(a) ? d.allergens.filter(x => x !== a) : [...d.allergens, a] })}>{a}</button>)}</div></div>
+      <div className="row wrap" style={{ gap: 24 }}><Switch on={d.veg} label="Vegetarian" onChange={v => up({ veg: v })} /><Switch on={d.popular} label="Show under most ordered" onChange={v => up({ popular: v })} /></div>
+      <div className="fields two"><Field label="Offer something with it" hint="Shown when guests open this dish"><select value={d.dealDishId ?? ''} onChange={e => up({ dealDishId: e.target.value || null })}><option value="">No deal</option>{menu.dishes.filter(x => x.id !== d.id).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>{d.dealDishId && <Field label={`Deal price (${cur})`}><input type="number" inputMode="decimal" required min={0} step={step} value={deal} onChange={e => setDeal(e.target.value)} /></Field>}</div>
+      <div className="sheet-foot">{d.id && (sure ? <Button kind="danger" disabled={busy} onClick={async () => { if (await act(() => api(`/staff/dish/${d.id}/delete`, {}), 'Dish deleted')) onDone() }}>Delete for good</Button> : <Button kind="ghost" onClick={() => setSure(true)}>Delete</Button>)}<Button type="submit" kind="main" className="grow" disabled={busy}>Save dish</Button></div>
+    </div>
+  </form>
+}
