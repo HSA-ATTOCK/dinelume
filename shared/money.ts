@@ -1,6 +1,9 @@
 import type { Bill, OrderItem, Payment } from './types.ts'
 
-export const digits = (cur: string) => new Intl.NumberFormat('en', { style: 'currency', currency: cur }).resolvedOptions().maximumFractionDigits ?? 2
+// Prices are stored in the smallest unit, so every phone and the server must agree how many decimals a currency has.
+// Browsers do not (some give Pakistani rupees two, newer ones none), so this is the list of ISO 4217. All others have two.
+const DIGITS: Record<string, number> = Object.fromEntries(Object.entries({ 0: 'BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX UYI VND VUV XAF XOF XPF', 3: 'BHD IQD JOD KWD LYD OMR TND', 4: 'CLF UYW' }).flatMap(([n, l]) => l.split(' ').map(c => [c, +n])))
+export const digits = (cur: string) => DIGITS[cur] ?? 2
 export function money(minor: number, cur: string) {
   const d = digits(cur), v = minor / 10 ** d
   return new Intl.NumberFormat('en', { style: 'currency', currency: cur, currencyDisplay: 'narrowSymbol', minimumFractionDigits: Number.isInteger(v) ? 0 : d, maximumFractionDigits: d }).format(v)

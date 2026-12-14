@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { DISHES } from '../src/food/dishes.js'
 import { sceneFor, showOf } from '../shared/scenes.ts'
 import { chairs, homography, SAMPLE_PLAN } from '../shared/floor.ts'
-import { computeBill, money, splitEven } from '../shared/money.ts'
+import { computeBill, digits, money, splitEven, toMajor, toMinor } from '../shared/money.ts'
 import { momentAt, slowMoments, type ReplayDay } from '../shared/replay.ts'
 import { zonedToUtc, dayIn, timeIn, mmss } from '../shared/time.ts'
 
@@ -17,6 +17,13 @@ describe('bill', () => {
     expect(splitEven(10000, 3)).toEqual([3334, 3333, 3333])
   })
   it('formats', () => { expect(money(32000, 'INR')).toBe('₹320'); expect(money(1250, 'USD')).toBe('$12.50'); expect(money(500, 'JPY')).toBe('¥500') })
+  it('counts the same decimals in every browser', () => {
+    const real = Intl.NumberFormat.prototype.resolvedOptions
+    // A browser that gives every currency no decimals, as newer ones do for Pakistani rupees.
+    Intl.NumberFormat.prototype.resolvedOptions = function () { return { ...real.call(this), maximumFractionDigits: 0 } }
+    try { expect(['PKR', 'INR', 'IDR', 'AED', 'KWD', 'JPY'].map(digits)).toEqual([2, 2, 2, 2, 3, 0]) } finally { Intl.NumberFormat.prototype.resolvedOptions = real }
+    expect(money(38000, 'PKR')).toMatch(/^Rs\s?380$/); expect(money(38050, 'PKR')).toMatch(/^Rs\s?380\.50$/); expect(toMinor(380, 'PKR')).toBe(38000); expect(toMajor(38000, 'PKR')).toBe(380)
+  })
 })
 describe('floor', () => {
   it('gives every table exactly its seats', () => {
