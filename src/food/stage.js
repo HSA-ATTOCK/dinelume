@@ -14,7 +14,7 @@ const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z)
 const ease = t => t <= 0 ? 0 : t >= 1 ? 1 : 1 - Math.pow(2, -9 * t) * (1 - t)
 const inout = t => { t = min(1, max(0, t)); return t * t * (3 - 2 * t) }
 
-function vessel(kind, fill) {
+export function vessel(kind, fill) {
   const g = new T.Group(), add = (geo, mat, c = '#fff') => { const m = new T.Mesh(tint(geo, c), mat); m.castShadow = m.receiveShadow = true; g.add(m); return m }
   const D = T.DoubleSide
   if (kind === 'handi') {
@@ -42,7 +42,7 @@ function vessel(kind, fill) {
 
 const E = new T.Euler(), Q = () => new T.Quaternion()
 const q3 = (x, y, z) => Q().setFromEuler(E.set(x, y, z))
-function build(id) {
+export function build(id) {
   const d = DISHES[id], r = rng([...id].reduce((a, c) => a * 31 + c.charCodeAt(0) | 0, 7)), g = new T.Group(), inner = new T.Group(), sets = []
   g.add(inner); if (d.tilt) { inner.rotation.x = d.tilt; inner.position.y = .35; inner.scale.setScalar(.92) }
   const cy = d.centre ?? 1.3, v = vessel(d.vessel, d.fill); inner.add(v.g)
@@ -92,7 +92,7 @@ function build(id) {
       list.push({ p, q, p2, q2: qq, s, hid, ax: V(rr(-1, 1), rr(-1, 1), rr(-1, 1)).normalize(), w: still ? 0 : rr(.12, .5), dl: still ? i * .03 : hid ? rr(.03, .22) : rr(0, .16), ph: rr(0, 6.3), still, bed: to === 'stay' })
       if (x.tint) m.setColorAt(i, col.setRGB(...x.tint)); else if (x.colors) m.setColorAt(i, col.set(x.colors[Math.floor(r() * x.colors.length)])); else { const l = rr(.86, 1.1); m.setColorAt(i, col.setRGB(l, l, l)) }
     }
-    inner.add(m); sets.push({ m, list })
+    inner.add(m); sets.push({ m, list, kind })
   }
   let core, crown, beads
   if (d.vessel === 'handi') { const geo = new T.SphereGeometry(1, 48, 20, 0, 2 * PI, 0, PI / 2); core = new T.Mesh(tint(geo, '#fff'), surface({ a: '#e9c486', b: '#b06a24', rough: .6, scale: 7, bump: .06 })); core.receiveShadow = true; inner.add(core) }

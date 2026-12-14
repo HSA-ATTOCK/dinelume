@@ -7,24 +7,24 @@ import { openLocal } from './db-local.ts'
 import { openSupabase } from './db-supabase.ts'
 import { createApp } from './app.ts'
 import { daily } from './daily.ts'
+import { openAi } from './ai.ts'
 import { openPost } from './mail.ts'
-import { openReader } from './menu-photo.ts'
 import { ensurePlatform, seedDemo } from './setup.ts'
 import { siteHead } from './site.ts'
 
 const dev = process.argv.includes('--dev'), port = Number(process.env.PORT ?? 8787), data = resolve(process.env.DATA_DIR ?? 'data')
-const ctx: Ctx = { db: process.env.DATABASE_URL ? await openSupabase(process.env.DATABASE_URL) : await openLocal(join(data, 'db')), live: new OpenLive(), limit: new MemoryLimiter(), demo: process.env.DEMO !== 'off', secure: process.env.SECURE_COOKIES === '1', trustProxy: !!process.env.TRUST_PROXY, post: openPost(process.env), read: openReader(process.env), site: (process.env.SITE_URL || `http://localhost:${port}`).replace(/\/$/, ''), later: () => {} }
+const ctx: Ctx = { db: process.env.DATABASE_URL ? await openSupabase(process.env.DATABASE_URL) : await openLocal(join(data, 'db')), live: new OpenLive(), limit: new MemoryLimiter(), demo: process.env.DEMO !== 'off', secure: process.env.SECURE_COOKIES === '1', trustProxy: !!process.env.TRUST_PROXY, post: openPost(process.env), ai: openAi(process.env), site: (process.env.SITE_URL || `http://localhost:${port}`).replace(/\/$/, ''), later: () => {} }
 
 const email = process.env.ADMIN_EMAIL ?? 'admin@example.com', pass = process.env.ADMIN_PASSWORD ?? token().slice(0, 14)
 if (await ensurePlatform(ctx, email, pass) && !process.env.ADMIN_PASSWORD) {
   writeFileSync(join(data, 'platform-login.txt'), `Email: ${email.toLowerCase()}\nPassword: ${pass}\n\nSign in at /login, change the password, then delete this file.\n`, { mode: 0o600 })
   console.log('Platform login saved in data/platform-login.txt')
 }
-if (ctx.demo && !await ctx.db.get('SELECT 1 FROM restaurants WHERE demo=1 AND settings::json->>\'deliveryOn\' IS NOT NULL')) await seedDemo(ctx)
+if (ctx.demo && !await ctx.db.get('SELECT 1 FROM restaurants WHERE demo=1 AND settings::json->>\'waiterOn\' IS NOT NULL')) await seedDemo(ctx)
 
 const api = getRequestListener(createApp(ctx).fetch)
 const dist = resolve('dist')
-const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.json': 'application/json', '.jpg': 'image/jpeg', '.mp4': 'video/mp4', '.vtt': 'text/vtt; charset=utf-8' }
+const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.json': 'application/json', '.jpg': 'image/jpeg', '.mp4': 'video/mp4', '.glb': 'model/gltf-binary', '.vtt': 'text/vtt; charset=utf-8' }
 const origin = (q: IncomingMessage) => `${ctx.secure || (ctx.trustProxy && q.headers['x-forwarded-proto'] === 'https') ? 'https' : 'http'}://${q.headers.host ?? 'localhost'}`
 const server = createServer()
 const vite = dev ? await (await import('vite')).createServer({ server: { middlewareMode: true, hmr: { server } }, appType: 'spa' }) : null

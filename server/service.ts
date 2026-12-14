@@ -5,6 +5,7 @@ import { computeBill } from '../shared/money.ts'
 import { happyAt, offer } from '../shared/hours.ts'
 import { birthdayNear } from '../shared/time.ts'
 import { queueOf } from './queue.ts'
+import { cardTopic } from './loyalty.ts'
 import { returnStock, takeStock } from './stock.ts'
 import { blockedReason, Fail, id, sha, token, toRestaurant, type Ctx, type Row } from './core.ts'
 import type { Stmt } from './db.ts'
@@ -49,7 +50,7 @@ export async function loadVisits(c: Ctx, r: Restaurant, rows: Row[]): Promise<Vi
   if (!rows.length) return []
   const ids = rows.map(v => v.id), q = marks(ids.length)
   const [diners, orders, items, pays, away] = await Promise.all([
-    c.db.all(`SELECT d.*, (SELECT COALESCE(SUM(ok),0) FROM quiz WHERE did=d.id) score, (SELECT COUNT(*) FROM quiz WHERE did=d.id) answered, m.birthday, m.treated FROM diners d LEFT JOIN members m ON m.rid=? AND m.phone=d.phone WHERE d.vid IN (${q}) ORDER BY d.created,d.seq`, r.id, ...ids),
+    c.db.all(`SELECT d.*, (SELECT COALESCE(SUM(ok),0) FROM quiz WHERE did=d.id) score, (SELECT COUNT(*) FROM quiz WHERE did=d.id) answered, m.birthday, m.treated, m.welcome FROM diners d LEFT JOIN members m ON m.rid=? AND m.phone=d.phone WHERE d.vid IN (${q}) ORDER BY d.created,d.seq`, r.id, ...ids),
     c.db.all(`SELECT * FROM orders WHERE vid IN (${q}) ORDER BY created`, ...ids),
     c.db.all(`SELECT i.* FROM items i JOIN orders o ON o.id=i.oid WHERE o.vid IN (${q}) ORDER BY i.seq`, ...ids),
     c.db.all(`SELECT * FROM payments WHERE vid IN (${q}) AND status!='cancelled' ORDER BY created`, ...ids),
@@ -58,7 +59,7 @@ export async function loadVisits(c: Ctx, r: Restaurant, rows: Row[]): Promise<Vi
   const now = Date.now()
   return rows.map(v => {
     const treat = v.closed ? undefined : diners.find(d => d.vid === v.id && canTreat(r, d, now))
-    const t = away.find(x => x.vid === v.id)
+    const t = away.find(x => x.vid === v.id), back = v.closed || !r.settings.winbackPct ? undefined : diners.find(d => d.vid === v.id && d.welcome > now)
     const tableIds: string[] = JSON.parse(v.tids)
     const os: Order[] = orders.filter(o => o.vid === v.id).map(o => ({
       id: o.id, number: o.number, visitId: v.id, status: o.status, createdAt: o.created, acceptedAt: o.accepted, dueAt: o.due, tables: tableIds,
@@ -69,7 +70,7 @@ export async function loadVisits(c: Ctx, r: Restaurant, rows: Row[]): Promise<Vi
       id: v.id, tableIds, guests: v.guests, openedAt: v.opened, discountPct: v.discount,
       diners: diners.filter(d => d.vid === v.id).map((d): Diner => ({ id: d.id, name: d.name, color: d.color, score: d.score, answered: d.answered })),
       orders: os, payments, takeaway: t ? { code: t.code, name: t.name, phone: t.phone, pickupAt: t.pickup, asap: !!t.asap, delivery: t.delivery ? { address: t.address, area: t.area, fee: t.fee, driverId: t.driver, driverName: t.driver_name, goneAt: t.gone } : null } : null,
-      birthday: treat ? { dinerId: treat.id, name: treat.name } : null,
+      birthday: treat ? { dinerId: treat.id, name: treat.name } : null, back: back ? { dinerId: back.id, name: back.name } : null,
       bill: computeBill(os.filter(o => o.status === 'accepted').flatMap(o => o.items), payments, { ...r.settings, servicePct: t ? 0 : r.settings.servicePct, discountPct: v.discount, fee: t?.fee }),
     }
   })
@@ -185,7 +186,9 @@ export async function awardPoints(c: Ctx, rid: string, vid: string, amount: numb
   if (amount <= 0) return
   const who = new Map((await c.db.all('SELECT phone,name FROM diners WHERE vid=? AND phone IS NOT NULL ORDER BY created', vid)).map(d => [d.phone as string, d.name as string]))
   const each = Math.floor(amount / perUnit / 10 / (who.size || 1)), spent = Math.round(amount / (who.size || 1))
-  for (const [p, name] of who) await c.db.run('UPDATE members SET points=points+?,stamps=stamps+1,visits=visits+1,spent=spent+?,last=?,name=? WHERE rid=? AND phone=?', each, spent, Date.now(), name, rid, p)
+  // Somebody whose card was scanned during this visit has their stamp already.
+  for (const [p, name] of who) await c.db.run('UPDATE members SET points=points+?,stamps=stamps+1,visits=visits+1,spent=spent+?,last=?,stamped=?,name=? WHERE rid=? AND phone=? AND COALESCE(stamped,0)<(SELECT opened FROM visits WHERE id=?)', each, spent, Date.now(), Date.now(), name, rid, p, vid)
+  for (const m of who.size ? await c.db.all(`SELECT card FROM members WHERE rid=? AND card IS NOT NULL AND phone IN (${marks(who.size)})`, rid, ...who.keys()) : []) await c.live.emit(cardTopic(m.card), 'state')
 }
 
 // ---- calls, bookings, floor state

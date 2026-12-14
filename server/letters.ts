@@ -67,8 +67,8 @@ const guestFoot = (r: Restaurant) => [`Sent by ${r.name}${r.settings.address ? `
 /** From us to somebody who uses the software. */
 const ours = (to: string, subject: string, b: Omit<Body, 'foot'> & { foot?: string }, x: Partial<Draft> = {}): Draft => ({ to, subject, ...draw(us, { foot: REPLY, ...b }), ...x })
 /** From a restaurant to its own guest. The demo restaurant never writes to anybody. */
-function toGuest(ctx: Ctx, row: Row, r: Restaurant, to: string | null, subject: string, b: Omit<Body, 'foot'>, x: Partial<Draft> = {}): Draft | null {
-  return !to || r.demo ? null : { to, subject, from: r.name, reply: siteOf(row).email || r.settings.alertEmail || null, rid: r.id, guest: true, ...draw(lookOf(ctx, r), { ...b, foot: guestFoot(r) }), ...x }
+function toGuest(ctx: Ctx, row: Row, r: Restaurant, to: string | null, subject: string, b: Omit<Body, 'foot'> & { foot?: string }, x: Partial<Draft> = {}): Draft | null {
+  return !to || r.demo ? null : { to, subject, from: r.name, reply: siteOf(row).email || r.settings.alertEmail || null, rid: r.id, guest: true, ...draw(lookOf(ctx, r), { ...b, foot: [guestFoot(r), b.foot].filter(Boolean).join(' ') }), ...x }
 }
 /** From us to a restaurant, about something a guest did. */
 async function alert(ctx: Ctx, r: Restaurant, subject: string, b: Omit<Body, 'foot'>, x: Partial<Draft> = {}): Promise<Draft | null> {
@@ -227,6 +227,13 @@ export async function dayLetter(ctx: Ctx, r: Restaurant, d: DayNumbers, key: str
   }) }
 }
 export const giftCard = (ctx: Ctx, row: Row, r: Restaurant, g: Row, to: string) => toGuest(ctx, row, r, to, `A gift card for ${r.name}`, { title: 'You have a gift card', say: [hi(g.name), ...g.message ? [g.message] : [], `Show this code at ${r.name}, or enter it on your phone when you pay.`], big: { top: money(g.amount, r.currency), main: `${g.code.slice(0, 5)}-${g.code.slice(5)}`, under: g.expires ? `Valid until ${longDay(g.expires, r.settings.tz)} ${new Date(g.expires).getUTCFullYear()}` : 'It never expires' }, after: ['You can use it in parts. Keep the code to yourself, because anyone who has it can spend it.'] }, { key: 'gift:' + g.id, until: Date.now() + 7 * DAY })
+const gone = (d: number) => d < 60 ? `${d} days` : `${Math.round(d / 30)} months`
+export const welcomeLetter = (ctx: Ctx, row: Row, r: Restaurant, m: Row, key: string, until: number) => toGuest(ctx, row, r, m.email, `${r.name} would love to see you again`, {
+  title: 'It has been a while', say: [hi(m.name), `You were last at ${r.name} ${gone(Math.floor((Date.now() - m.last) / 86400e3))} ago. Your table is waiting.`],
+  ...r.settings.winbackPct ? { big: { top: 'Welcome back', main: `${r.settings.winbackPct}% off`, under: `once, until ${longDay(until, r.settings.tz)}` } } : {},
+  button: ['Book a table', `${ctx.site}/book/${r.slug}`], after: [...r.settings.winbackPct ? ['Enter the same phone number at your table, and the waiter takes it off your bill.'] : [], ...m.card ? [`Your loyalty card: ${ctx.site}/c/${m.card}`] : []],
+  foot: `You get this because you agreed to offers from ${r.name}. To stop: ${ctx.site}/stop/${m.stop}`,
+}, { key })
 export const birthdayLetter = (ctx: Ctx, row: Row, r: Restaurant, m: Row, key: string) => toGuest(ctx, row, r, m.email, `Happy birthday from ${r.name}`, { title: 'Happy birthday', say: [hi(m.name), `Come and celebrate with us at ${r.name}.`], big: { top: 'Your birthday offer', main: `${r.settings.birthdayPct}% off`, under: 'once, within three days of your birthday' }, button: ['Book a table', `${ctx.site}/book/${r.slug}`], after: ['Enter the same phone number at your table, and bring something that shows your date of birth.', `To get no more birthday emails: ${ctx.site}/stop/${m.stop}`] }, { key, until: Date.now() + 3 * DAY })
 
 // ---- web addresses and invoices

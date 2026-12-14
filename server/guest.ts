@@ -11,6 +11,9 @@ import { QUIZ } from './quiz.ts'
 import { notify } from './mail.ts'
 import { badReview, receipt } from './letters.ts'
 import { cardCode, cardOf } from './cards.ts'
+import { newCard } from './loyalty.ts'
+import { alertOrder, alertTable } from './push.ts'
+import { askWaiter } from './waiter.ts'
 import { warnLow } from './stock.ts'
 import { pub, type Kit } from './app.ts'
 
@@ -93,19 +96,21 @@ export function guestRoutes(app: Hono<Env>, { ctx, ip, cookie, stream }: Kit) {
   g.post('/order', async c => {
     const r = c.get('r'), v = c.get('visit')
     await limit.check('order:' + v.id, 20, 600e3)
-    const { out } = await db.tx(async () => {
+    const { out, oid } = await db.tx(async () => {
       const p = await S.placeOrder(ctx, r, v.id, await S.cartOf(ctx, r, v.id), r.settings.autoAccept)
       await db.run('DELETE FROM cart WHERE vid=?', v.id)
       return p
     })
     if (out) await S.bump(ctx, r.id, null, 'menu')
     if (r.settings.autoAccept) warnLow(ctx, r)
+    alertOrder(ctx, c.get('row'), oid, r.settings.autoAccept ? 'cook' : 'new')
     return await changed(c, 'order')
   })
   g.post('/call', async c => {
     const b = await body(c, z.object({ kind: z.enum(['waiter', 'water', 'napkins', 'bill']) })), v = c.get('visit')
     await limit.check('call:' + v.id, 15, 600e3)
-    await db.run('INSERT INTO calls(id,rid,vid,tid,kind,created) SELECT ?,?,?,?,?,?::bigint WHERE NOT EXISTS(SELECT 1 FROM calls WHERE vid=? AND kind=? AND done IS NULL)', id(), c.get('r').id, v.id, JSON.parse(v.tids)[0], b.kind, Date.now(), v.id, b.kind)
+    const fresh = await db.run('INSERT INTO calls(id,rid,vid,tid,kind,created) SELECT ?,?,?,?,?,?::bigint WHERE NOT EXISTS(SELECT 1 FROM calls WHERE vid=? AND kind=? AND done IS NULL)', id(), c.get('r').id, v.id, JSON.parse(v.tids)[0], b.kind, Date.now(), v.id, b.kind)
+    if (fresh) alertTable(ctx, c.get('row'), v.id, b.kind)
     return await changed(c, 'call')
   })
   g.post('/call/cancel', async c => { await db.run('UPDATE calls SET done=? WHERE vid=? AND done IS NULL', Date.now(), c.get('visit').id); return await changed(c) })
@@ -125,6 +130,7 @@ export function guestRoutes(app: Hono<Env>, { ctx, ip, cookie, stream }: Kit) {
       if (amount <= 0) throw new Fail(409, 'You have no dishes of your own on this bill. Choose another way to split.')
       await db.run("INSERT INTO payments(id,rid,vid,did,amount,tip,method,status,created,card) VALUES(?,?,?,?,?,?,?,'pending',?,?)", id(), r.id, v.id, d.id, amount, Math.min(Math.round((amount * b.tipPct) / 100), g ? g.rest - amount : Infinity), b.method, Date.now(), g?.id ?? null)
     })
+    alertTable(ctx, c.get('row'), v.id, 'pay')
     return await changed(c, 'pay')
   })
   g.post('/pay/cancel', async c => { await db.run("UPDATE payments SET status='cancelled' WHERE vid=? AND did=? AND status='pending'", c.get('visit').id, c.get('diner').id); return await changed(c) })
@@ -132,9 +138,11 @@ export function guestRoutes(app: Hono<Env>, { ctx, ip, cookie, stream }: Kit) {
   g.post('/member', async c => {
     await limit.check('member:' + ip(c), 20, 3600e3)
     const b = await body(c, z.object({ phone }))
-    await db.run('INSERT INTO members(rid,phone,name) VALUES(?,?,?) ON CONFLICT DO NOTHING', c.get('r').id, b.phone, c.get('diner').name)
+    // Only somebody who is new gets the card here. A number that is known already could belong to anybody.
+    const card = await newCard(ctx, c.get('r').id, { phone: b.phone, name: c.get('diner').name })
     await db.run('UPDATE diners SET phone=? WHERE id=?', b.phone, c.get('diner').id)
-    return await changed(c)
+    await S.bump(ctx, c.get('r').id, c.get('visit').id)
+    return c.json({ card })
   })
   /** A birthday can be given once. Only the restaurant can change it later, so nobody moves theirs to today. */
   g.post('/birthday', async c => {
@@ -150,14 +158,21 @@ export function guestRoutes(app: Hono<Env>, { ctx, ip, cookie, stream }: Kit) {
   })
   g.post('/redeem', async c => {
     const r = c.get('r'), d = c.get('diner'), v = c.get('visit'), need = S.rewardCost(r), col = S.balance(r)
-    await db.tx(async () => {
+    const { oid } = await db.tx(async () => {
       if (!r.settings.rewardDishId || !d.phone) throw new Fail(409, 'No reward is available yet.')
       if (!await db.run(`UPDATE members SET ${col}=${col}-? WHERE rid=? AND phone=? AND ${col}>=?`, need, r.id, d.phone, need)) throw new Fail(409, r.settings.rewardMode === 'visits' ? 'You need more visits for this reward.' : 'You need more points for this reward.')
       const dish = await S.dishOf(ctx, r.id, r.settings.rewardDishId)
       // Staff always approve rewards, because a phone number alone does not prove who is asking.
-      await S.placeOrder(ctx, r, v.id, [{ dishId: dish.id, size: dish.sizes[0]?.name ?? null, qty: 1, note: `Reward for member ending ${d.phone.slice(-3)}`, dinerId: d.id, price: 0, reward: true }], false)
+      return S.placeOrder(ctx, r, v.id, [{ dishId: dish.id, size: dish.sizes[0]?.name ?? null, qty: 1, note: `Reward for member ending ${d.phone.slice(-3)}`, dinerId: d.id, price: 0, reward: true }], false)
     })
+    alertOrder(ctx, c.get('row'), oid, 'new')
     return await changed(c, 'order')
+  })
+
+  /** Asks the AI waiter. One phone cannot use up the whole restaurant's questions. */
+  g.post('/ask', async c => {
+    await limit.check('ask:' + c.get('diner').id, 25, 3600e3)
+    return c.json(await askWaiter(ctx, c, c.get('r'), ip(c)))
   })
 
   const answered = async (did: string) => Number((await db.get('SELECT COUNT(*) n FROM quiz WHERE did=?', did))!.n)

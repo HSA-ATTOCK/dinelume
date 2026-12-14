@@ -42,6 +42,10 @@ export interface Settings {
   birthdayOn: boolean; birthdayPct: number
   /** The link where guests review the restaurant on Google. */
   google: string
+  /** An email to members who agreed to offers and have not been here for this many days, with a discount when they return. */
+  winbackOn: boolean; winbackDays: number; winbackPct: number
+  /** Guests can ask the AI waiter what to eat. It only shows when this site has a key for it. */
+  waiterOn: boolean
 }
 /** A part of town the restaurant delivers to, with its price and the smallest order it accepts. */
 export interface Area { name: string; fee: number; min: number }
@@ -88,20 +92,42 @@ export interface Visit {
   diners: Diner[]; orders: Order[]; payments: Payment[]; bill: Bill; takeaway: Takeaway | null
   /** Somebody here has a birthday this week and has not had their discount yet. */
   birthday: { dinerId: string; name: string } | null
+  /** Somebody here came back after our email and has not used their welcome back offer yet. */
+  back: { dinerId: string; name: string } | null
 }
 /** An order to collect. It is a visit without a table, so the kitchen, bill, reports and rewards treat it like any other. */
 export interface Takeaway { code: string; name: string; phone: string; pickupAt: number; asap: boolean; delivery: Delivery | null }
 export interface Delivery { address: string; area: string; fee: number; driverId: string | null; driverName: string | null; goneAt: number | null }
 export interface TakeawayPage { collect: boolean; /** Where it can be brought, and how much longer that takes. */ delivery: { areas: Area[]; drive: number; days: { date: string; times: string[] }[] } | null; restaurant: PublicRestaurant; reason: string | null; menu: Menu; happy: HappyNow | null; refreshAt: number; now: number; asapAt: number | null; days: { date: string; times: string[] }[]; taxPct: number; reward: string | null }
 export interface Pickup { restaurant: PublicRestaurant; name: string; number: number; delivery: { address: string; driver: string | null } | null; status: 'sent' | 'cooking' | 'ready' | 'gone' | 'collected' | 'declined' | 'cancelled'; pickupAt: number; asap: boolean; startsAt: number | null; order: Order; bill: Bill; tz: string; now: number; tr: Record<string, Translations | undefined> }
-export interface Member { phone: string; name: string; points: number; stamps: number; visits: number; spent: number; lastAt: number | null; email: string | null; birthday: string | null }
+export interface Member { phone: string; name: string; points: number; stamps: number; visits: number; spent: number; lastAt: number | null; email: string | null; birthday: string | null; /** Agreed to offers by email. */ news: boolean }
+/** The page behind the code on the counter. */
+export interface LoyaltyJoin { restaurant: PublicRestaurant; reason: string | null; mode: 'points' | 'visits'; need: number; dish: Dish | null }
+/** A guest's own card, opened by its secret address. */
+export interface LoyaltyCard {
+  restaurant: PublicRestaurant; name: string; phone: string; mode: 'points' | 'visits'; have: number; need: number; dish: Dish | null; visits: number; lastAt: number | null
+  email: boolean; news: boolean; welcome: { pct: number; until: number } | null; birthday: { pct: number; known: boolean; on: boolean } | null
+}
+/** What staff see after scanning a card. */
+export interface Scanned { phone: string; name: string; have: number; visits: number; lastAt: number | null; stampedAt: number | null; card: string }
+/** A dish the AI waiter picked, checked against the real menu. */
+export interface WaiterPick { dishId: string; size: string | null; qty: number; why: string }
+export interface WaiterSays { say: string; picks: WaiterPick[] }
+export interface AskSays { say: string; points: string[]; chart: { title: string; unit: 'money' | 'count'; bars: { label: string; v: number }[] } | null }
+/** What to expect on one coming day. */
+export interface Forecast {
+  day: string; closed: boolean; /** Null until there are enough past days to go by. */ guests: { n: number; low: number; high: number } | null; booked: { guests: number; tables: number }
+  /** The same weekday before, newest first. */ past: { day: string; guests: number }[]
+  hours: { hour: number; guests: number }[]; dishes: { name: string; qty: number; station: string }[]
+  buy: { name: string; unit: Unit; need: number; have: number; buy: number; cost: number | null }[]; recipes: boolean
+}
 export interface Booking { id: string; code: string; tableId: string; name: string; phone: string; email: string | null; party: number; startsAt: number; endsAt: number; status: 'booked' | 'seated' | 'cancelled' | 'noshow'; note: string }
 export interface TableState { id: string; tone: Tone; visitId: string | null; seated: number; since: number | null; nextBooking: Booking | null }
 
 export interface StaffState {
   restaurant: Restaurant; plan: FloorPlan; tables: TableState[]; visits: Visit[]; calls: Call[]; bookings: Booking[]; queue: QueueEntry[]; happy: HappyNow | null; refreshAt: number; now: number; blocked: string | null
 }
-export interface PublicRestaurant { slug: string; name: string; tagline: string; color: string; currency: string; logo: string | null; address: string; phone: string; open: string; close: string; closedDays: number[]; closedDates: string[]; queueOn: boolean; takeawayOn: boolean; deliveryOn: boolean; google: string; langs: Lang[]; /** Whether guests can leave an address and get emails. */ emails: boolean }
+export interface PublicRestaurant { slug: string; name: string; tagline: string; color: string; currency: string; logo: string | null; address: string; phone: string; open: string; close: string; closedDays: number[]; closedDates: string[]; queueOn: boolean; takeawayOn: boolean; deliveryOn: boolean; google: string; langs: Lang[]; /** Whether guests can leave an address and get emails. */ emails: boolean; /** Whether the AI waiter can be asked. */ waiter: boolean }
 /** What an owner writes for the restaurant's public website. */
 export interface Site {
   on: boolean; food: boolean; theme: 'dark' | 'light'; headline: string; story: string; hero: string | null; photos: string[]; hoursNote: string

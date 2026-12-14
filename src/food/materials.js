@@ -1,11 +1,11 @@
 // Surfaces: every food gets fine mottling, bumps and browning worked out on the graphics card.
 import * as T from 'three'
-const NOISE = `
+export const NOISE = `
 float h3(vec3 p){p=fract(p*.3183099+vec3(.1,.17,.13));p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
 return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}
 float fbm(vec3 p){return n3(p)*.55+n3(p*2.1+3.)*.29+n3(p*4.3+7.)*.16;}`
-const PAT = {
+export const PAT = {
   none: '',
   leaf: `float lv=abs(vQ.y*2.-1.); float side=abs(fract(vQ.x*7.-lv*1.6)-.5)*2.; float vein=max(smoothstep(.1,.0,lv),smoothstep(.2,.0,side)*.55*smoothstep(1.,.3,lv)); col=mix(col,col*1.55+vec3(.05,.07,.02),vein*.6); hgt-=vein*.35;`,
   lemon: `float r=length(vP.xy),a=atan(vP.y,vP.x); if(abs(vP.z)>.112){float s=abs(fract(a/6.2832*10.)-.5)*2.; float mem=smoothstep(.86,.97,s+.1*smoothstep(.3,.0,r)); float fl=n3(vec3(a*26.,r*4.,1.)); vec3 flesh=mix(vec3(.98,.72,.06),vec3(1.,.9,.36),fl); col=mix(flesh,vec3(1.,.95,.74),max(mem,smoothstep(.8,.86,r))); col=mix(col,vec3(1.,.74,.03),smoothstep(.93,.96,r)); hgt=fl*.7-mem*.4; rgh=.22;}`,
@@ -37,7 +37,7 @@ export function surface(o = {}) {
   const { a = '#fff', b = a, rough = .6, metal = 0, scale = 2, bump = .03, char = 0, cscale = 2.2, glow = .12, pat = 'none', clear = 0, opacity = 1, side = T.FrontSide, env = 1 } = o
   const m = new T.MeshStandardMaterial({ color: '#fff', roughness: rough, metalness: metal, vertexColors: true, side, envMapIntensity: env, transparent: clear > 0, opacity, depthWrite: clear === 0 })
   const u = { uA: { value: new T.Color(a) }, uB: { value: new T.Color(b) }, uF: { value: new T.Vector4(scale, bump, char, cscale) }, uG: { value: glow }, uT: { value: 0 }, uR: { value: 1 }, uH: { value: 1 } }
-  m.userData.u = u
+  m.userData.u = u; m.userData.look = { pat, rough, metal, clear }
   m.customProgramCacheKey = () => pat + clear
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, u)

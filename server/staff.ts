@@ -21,11 +21,14 @@ import { cardCode, cardOf, cardRoutes, spendCard } from './cards.ts'
 import { checkDishes, stockRoutes, warnLow } from './stock.ts'
 import { peopleRoutes, TEAM } from './people.ts'
 import { menuPhotoRoutes } from './menu-photo.ts'
+import { scanRoutes } from './loyalty.ts'
+import { insightRoutes } from './insight.ts'
+import { alertOrder, pushRoutes } from './push.ts'
 import { branchRoutes } from './branches.ts'
 import { ownBilling } from './billing.ts'
 
 type Next = () => Promise<void>
-export function staffRoutes(app: Hono<Env>, { ctx, userOf, stream }: Kit) {
+export function staffRoutes(app: Hono<Env>, { ctx, ip, userOf, stream }: Kit) {
   const { db, live } = ctx
   const st = new Hono<Env>()
   st.use('*', async (c, next) => {
@@ -115,10 +118,33 @@ export function staffRoutes(app: Hono<Env>, { ctx, userOf, stream }: Kit) {
     await db.run('UPDATE visits SET discount=? WHERE id=?', b.pct, v.id)
     return await done(c, v.id)
   })
+  const lines = z.array(z.object({ dishId: key, size: str(20).nullable(), qty, note: str(140).default('') })).min(1).max(60)
   st.post('/visit/:id/order', active, floor, async c => {
-    const b = await body(c, z.object({ items: z.array(z.object({ dishId: key, size: str(20).nullable(), qty, note: str(140).default('') })).min(1).max(60) })), v = await S.getVisit(ctx, c.get('rid'), c.req.param('id')!)
-    await stocked(c, (await S.placeOrder(ctx, c.get('r'), v.id, b.items.map(i => ({ ...i, dinerId: null })), true)).out)
+    const b = await body(c, z.object({ items: lines })), v = await S.getVisit(ctx, c.get('rid'), c.req.param('id')!)
+    const p = await S.placeOrder(ctx, c.get('r'), v.id, b.items.map(i => ({ ...i, dinerId: null })), true)
+    await stocked(c, p.out); alertOrder(ctx, c.get('row'), p.oid, 'cook')
     return await done(c, v.id, 'order')
+  })
+  /**
+   * An order that was written down while the internet was away. Its ref is made on the phone, so sending it twice changes nothing.
+   * Guests who sat down in the meantime get their table opened first. A dish that sold out since then is left out and named.
+   */
+  st.post('/late-order', active, floor, async c => {
+    const b = await body(c, z.object({ ref: str(40, 8), tableId: key, visitId: key.nullable(), guests: int(1, 30), items: lines })), r = c.get('r')
+    const x = await db.tx(async () => {
+      const had = await db.get('SELECT id,vid FROM orders WHERE rid=? AND ref=?', r.id, b.ref); if (had) return { oid: null, vid: had.vid as string, out: false, missing: [] as string[] }
+      let v = b.visitId ? await db.get('SELECT * FROM visits WHERE id=? AND rid=?', b.visitId, r.id) : undefined
+      if (b.visitId && (!v || v.closed)) throw new Fail(409, 'This table has already been closed.')
+      v ??= await S.visitAt(ctx, r.id, b.tableId) ?? await S.openVisit(ctx, r.id, b.tableId, b.guests)
+      const menu = await S.menuOf(ctx, r.id), can = (i: (typeof b.items)[number]) => menu.dishes.some(d => d.id === i.dishId && !d.soldOut && (!d.sizes.length || d.sizes.some(z => z.name === i.size))), ok = b.items.filter(can)
+      const missing = b.items.filter(i => !can(i)).map(i => menu.dishes.find(d => d.id === i.dishId)?.name ?? 'A dish that is no longer on the menu')
+      if (!ok.length) throw new Fail(409, `${missing.join(', ')}: sold out.`)
+      const p = await S.placeOrder(ctx, r, v.id, ok.map(i => ({ ...i, dinerId: null })), true)
+      await db.run('UPDATE orders SET ref=? WHERE id=?', b.ref, p.oid)
+      return { ...p, vid: v.id as string, missing }
+    })
+    if (x.oid) { await stocked(c, x.out); alertOrder(ctx, c.get('row'), x.oid, 'cook'); await S.bump(ctx, r.id, x.vid, 'order') }
+    return c.json({ missing: x.missing })
   })
   st.post('/visit/:id/pay', active, floor, async c => {
     const b = await body(c, z.object({ amount: int(1, 1e12), tip: int(0, 1e9), method, code: cardCode.optional() })), r = c.get('r')
@@ -153,6 +179,7 @@ export function staffRoutes(app: Hono<Env>, { ctx, userOf, stream }: Kit) {
     const { vid, out } = await S.acceptOrder(ctx, c.get('r'), c.req.param('id')!)
     await stocked(c, out)
     tellTaker(c, vid, (t, v) => L.takeawayAnswered(ctx, c.get('row'), c.get('r'), t, v, true))
+    alertOrder(ctx, c.get('row'), c.req.param('id')!, 'cook')
     return await done(c, vid, 'order')
   })
   st.post('/order/:id/decline', active, floor, async c => {
@@ -175,12 +202,13 @@ export function staffRoutes(app: Hono<Env>, { ctx, userOf, stream }: Kit) {
     if (b.status === 'cancelled') await stocked(c, await db.tx(() => S.cancelItem(ctx, c.get('r'), i)))
     else await db.run('UPDATE items SET status=?,ready=?,served=? WHERE id=?', b.status, b.status === 'cooking' ? null : i.ready ?? Date.now(), b.status === 'served' ? Date.now() : null, i.id)
     if (b.status === 'ready' || b.status === 'cancelled') maybeReady(c, i.vid)
+    if (b.status === 'ready' && i.status === 'cooking') alertOrder(ctx, c.get('row'), i.oid, 'ready')
     return await done(c, i.vid, b.status === 'ready' ? 'ready' : 'state')
   })
   st.post('/order/:id/items', active, cooks, async c => {
     const b = await body(c, z.object({ from: z.enum(['cooking', 'ready']), station: str(24).optional() })), o = await orderOf(c), to = b.from === 'cooking' ? 'ready' : 'served', s = b.station ?? null
     await db.run('UPDATE items SET status=?,ready=COALESCE(ready,?),served=? WHERE oid=? AND status=? AND (?::text IS NULL OR station=?)', to, Date.now(), to === 'served' ? Date.now() : null, o.id, b.from, s, s)
-    if (to === 'ready') maybeReady(c, o.vid)
+    if (to === 'ready') { maybeReady(c, o.vid); alertOrder(ctx, c.get('row'), o.id, 'ready') }
     return await done(c, o.vid, to === 'ready' ? 'ready' : 'state')
   })
   st.post('/order/:id/delay', active, cooks, async c => {
@@ -313,8 +341,8 @@ export function staffRoutes(app: Hono<Env>, { ctx, userOf, stream }: Kit) {
     const f = `${token()}.${ext}`; await db.run('INSERT INTO files(name,data,created) VALUES(?,?,?)', f, buf, Date.now())
     return c.json({ url: '/uploads/' + f })
   })
-  const tools = { ctx, boss, owner, active, floor, cooks, carry, noDemo, done } as Tools
-  for (const add of [ownerRoutes, cardRoutes, stockRoutes, peopleRoutes, menuPhotoRoutes, branchRoutes, ownBilling]) add(st, tools)
+  const tools = { ctx, ip, boss, owner, active, floor, cooks, carry, noDemo, done } as Tools
+  for (const add of [ownerRoutes, cardRoutes, stockRoutes, peopleRoutes, menuPhotoRoutes, branchRoutes, ownBilling, scanRoutes, insightRoutes, pushRoutes]) add(st, tools)
   app.route('/api/staff', st)
   app.get('/uploads/:f', async c => {
     const f = c.req.param('f'), x = /^[\w-]+\.(jpg|png|webp)$/.test(f) ? await db.get('SELECT data FROM files WHERE name=?', f) : undefined; if (!x) throw new Fail(404, 'Photo not found.')

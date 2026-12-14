@@ -47,7 +47,7 @@ export function makeDb(d: Driver): Db {
 
 /** The tables of the first version. Step 2 uses this list, so it never changes. */
 const FIRST = 'restaurants users sessions tables categories dishes visits diners cart orders items calls payments reviews bookings queue members takeaway quiz enquiries files changes limits'.split(' ')
-export const TABLES = [...FIRST, 'resets', 'mails', 'owners', 'stock', 'recipes', 'moves', 'shifts', 'clock', 'cards', 'invoices', 'options']
+export const TABLES = [...FIRST, 'resets', 'mails', 'owners', 'stock', 'recipes', 'moves', 'shifts', 'clock', 'cards', 'invoices', 'options', 'pushes']
 /** Each step runs once per database. Never change a step that is already online: add a new one. */
 export const STEPS = [`
 CREATE TABLE restaurants(id TEXT PRIMARY KEY, slug TEXT UNIQUE NOT NULL, name TEXT NOT NULL, tagline TEXT NOT NULL DEFAULT '', color TEXT NOT NULL, currency TEXT NOT NULL, logo TEXT, status TEXT NOT NULL, trial_ends BIGINT NOT NULL, settings TEXT NOT NULL, floor TEXT NOT NULL, hall_photo TEXT, demo BIGINT NOT NULL DEFAULT 0, created BIGINT NOT NULL, site TEXT);
@@ -157,6 +157,21 @@ CREATE TABLE invoices(seq BIGINT GENERATED ALWAYS AS IDENTITY, id TEXT PRIMARY K
 CREATE INDEX in1 ON invoices(rid);
 CREATE TABLE options(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 ${['owners', 'stock', 'recipes', 'moves', 'shifts', 'clock', 'cards', 'invoices', 'options'].map(t => `ALTER TABLE ${t} ENABLE ROW LEVEL SECURITY`).join(';\n')}
+`,
+// Loyalty cards on the guest's phone, offers for guests who stayed away, alerts on staff phones, and orders taken without internet.
+// "card" is the secret in a card's address. "news" says that the guest agreed to get offers by email, "missed" when the last one went out.
+`
+ALTER TABLE members ADD COLUMN card TEXT UNIQUE;
+ALTER TABLE members ADD COLUMN stamped BIGINT;
+ALTER TABLE members ADD COLUMN news BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE members ADD COLUMN missed BIGINT;
+ALTER TABLE members ADD COLUMN welcome BIGINT;
+ALTER TABLE orders ADD COLUMN ref TEXT;
+CREATE UNIQUE INDEX or9 ON orders(rid,ref);
+CREATE TABLE pushes(endpoint TEXT PRIMARY KEY, rid TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE, uid TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created BIGINT NOT NULL);
+CREATE INDEX pu1 ON pushes(rid);
+CREATE INDEX pu2 ON pushes(uid);
+ALTER TABLE pushes ENABLE ROW LEVEL SECURITY
 `,
 ]
 /** Creates whatever is missing. Safe to run on every start, and by several servers at once. */

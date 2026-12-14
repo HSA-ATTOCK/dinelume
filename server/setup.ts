@@ -111,7 +111,7 @@ export async function seedDemo(c: Ctx, olderThan = -1): Promise<string> {
     }
     // A demo made before drivers existed has none yet.
     if (!await c.db.get("SELECT 1 FROM users WHERE rid=? AND role='driver'", rid)) await c.db.run('INSERT INTO users(id,rid,email,name,pass,role) VALUES(?,?,?,?,?,?)', id(), rid, `${id()}@demo.invalid`, 'Ravi', hashPass(token()), 'driver')
-    await c.db.batch(['visits', 'bookings', 'orders', 'calls', 'payments', 'reviews', 'members', 'queue', 'dishes', 'categories', 'stock', 'shifts', 'clock', 'cards'].map((t): Stmt => [`DELETE FROM ${t} WHERE rid=?`, rid]))
+    await c.db.batch(['visits', 'bookings', 'orders', 'calls', 'payments', 'reviews', 'members', 'queue', 'dishes', 'categories', 'stock', 'shifts', 'clock', 'cards', 'pushes'].map((t): Stmt => [`DELETE FROM ${t} WHERE rid=?`, rid]))
     await syncTables(c, rid, SAMPLE_PLAN)
     // Rows are collected first and then sent together, which matters when the database is far away.
     const key: Record<string, string> = {}, rows: Stmt[] = []
@@ -153,8 +153,12 @@ export async function seedDemo(c: Ctx, olderThan = -1): Promise<string> {
         rows.push(['INSERT INTO visits(id,rid,tids,guests,opened,closed) VALUES(?,?,?,?,?,?)', vid, rid, JSON.stringify([t.id]), party, at, closed])
         rows.push(["INSERT INTO orders(id,rid,vid,number,status,created,accepted,due) VALUES(?,?,?,?,'accepted',?,?,?)", oid, rid, vid, ++num, ordered, accepted, due])
         let sum = 0
-        for (let j = 0; j < 2 + party; j++) {
-          const x = pick(all), q = x.price < 10000 ? 2 : 1, p = x.sizes[0]?.price ?? x.price
+        // Some dishes call for others, so the suggestions on the menu have something to go by.
+        const meal = Array.from({ length: 2 + party }, () => pick(all)), also = (k: string, to: string, p: number) => { if (meal.some(m => m.id === key[k]) && !meal.some(m => m.id === key[to]) && rnd() < p) meal.push(all.find(m => m.id === key[to])!) }
+        for (const k of ['makhani', 'dal', 'tikka']) also(k, 'naan', 0.6)
+        also('biryani', 'lassi', 0.6); also('kebab', 'roti', 0.5); also('jamun', 'chai', 0.6)
+        for (const x of meal) {
+          const q = x.price < 10000 ? 2 : 1, p = x.sizes[0]?.price ?? x.price
           sum += p * q
           rows.push(["INSERT INTO items(id,oid,dish,name,size,price,qty,station,status,ready,served) VALUES(?,?,?,?,?,?,?,?,'served',?,?)", id(), oid, x.id, x.name, x.sizes[0]?.name ?? null, p, q, x.station, ready, ready + (1 + rnd() * 2) * MIN])
         }
@@ -167,7 +171,7 @@ export async function seedDemo(c: Ctx, olderThan = -1): Promise<string> {
     }
     for (const m of regulars) if (m.visits) rows.push(['INSERT INTO members(rid,phone,name,points,stamps,visits,spent,last) VALUES(?,?,?,?,?,?,?,?)', rid, m.phone, m.name, Math.floor(m.spent / 1000) % 200, m.visits % 6, m.visits, m.spent, m.last])
     // One guest at table 1 has a birthday today.
-    const local = dayIn(now, settings.tz); rows.push(['INSERT INTO members(rid,phone,name,points,stamps,visits,spent,last,birthday) VALUES(?,?,?,?,?,?,?,?,?)', rid, '0000000200', 'Dev', 40, 3, 3, 412000, now - 19 * 86400e3, local.slice(5)])
+    const local = dayIn(now, settings.tz); rows.push(['INSERT INTO members(rid,phone,name,points,stamps,visits,spent,last,birthday) VALUES(?,?,?,?,?,?,?,?,?)', rid, '0000000200', 'Dev', 40, 5, 5, 412000, now - 19 * 86400e3, local.slice(5)])
     // Hours worked, the rota for this week and the next, and who is working now.
     const team = await c.db.all("SELECT id,name,role FROM users WHERE rid=? AND role IN('waiter','kitchen','driver') ORDER BY seq", rid), since = now - 4 * 60 * MIN
     const PLAN = [['11:00', '19:00'], ['16:00', '23:30'], ['12:00', '22:00'], ['17:00', '23:00']], works = (i: number, day: string) => (new Date(day + 'T12:00Z').getUTCDay() + i * 2) % 7 > 1
@@ -205,6 +209,7 @@ export async function seedDemo(c: Ctx, olderThan = -1): Promise<string> {
     await c.db.run("INSERT INTO calls(id,rid,vid,tid,kind,created) VALUES(?,?,?,?,'water',?)", id(), rid, h.v.id, 't3', now - 25000)
     const book = (t: string, name: string, party: number, inMin: number, note = '') => rows.push(["INSERT INTO bookings(id,rid,code,tid,name,phone,party,starts,ends,status,note) VALUES(?,?,?,?,?,?,?,?,?,'booked',?)", id(), rid, token().slice(0, 8), t, name, '000 000 0000', party, now + inMin * 60000, now + (inMin + 90) * 60000, note])
     book('t6', 'Rehan', 4, 35, 'Birthday, please add candles'); book('t12', 'Maya', 3, 60); book('t9', 'Joseph', 2, 150)
+    book('t7', 'Lakshmi', 8, (zonedToUtc(addDays(local, 1), '20:00', settings.tz) - now) / MIN, 'Office dinner')
     for (const [name, party, ago] of [['Anita', 2, 14], ['Faisal', 4, 9], ['Grace', 3, 2]] as const) rows.push(["INSERT INTO queue(id,rid,code,name,phone,party,status,created) VALUES(?,?,?,?,'',?,'waiting',?)", id(), rid, token().slice(0, 16), name, party, now - ago * 60000])
     // Takeaway orders at each stage. Guests are made up and have no phone number.
     const away = async (name: string, list: ReturnType<typeof item>[], inMin: number, state: 'placed' | 'cooking' | 'ready' | 'gone', agoMin: number, to: [string, string, number] | null = null) => {

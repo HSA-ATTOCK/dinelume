@@ -9,6 +9,7 @@ import { body, date, key, maybeEmail, phone, qty, str, time, type Env } from './
 import * as S from './service.ts'
 import { notify } from './mail.ts'
 import { takeawayCancelled, takeawaySent } from './letters.ts'
+import { alertOrder } from './push.ts'
 import { pub, type Kit } from './app.ts'
 
 const OPEN_MAX = 60
@@ -68,7 +69,9 @@ export function takeawayRoutes(app: Hono<Env>, { ctx, ip, stream }: Kit) {
       return vid
     })
     await S.bump(ctx, r.id, vid, 'order')
-    notify(ctx, async () => await takeawaySent(ctx, await S.restaurantRow(ctx, r.id), r, await byCode(code), await S.fullVisit(ctx, r, await S.getVisit(ctx, r.id, vid, false))))
+    const row = await S.restaurantRow(ctx, r.id), sent = (await db.get('SELECT id FROM orders WHERE vid=?', vid))!
+    alertOrder(ctx, row, sent.id, 'new')
+    notify(ctx, async () => await takeawaySent(ctx, row, r, await byCode(code), await S.fullVisit(ctx, r, await S.getVisit(ctx, r.id, vid, false))))
     return c.json({ code })
   })
 

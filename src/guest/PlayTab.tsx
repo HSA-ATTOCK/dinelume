@@ -5,6 +5,7 @@ import { api } from '../lib/api.ts'
 import { DishPic } from '../lib/DishArt.tsx'
 import { useLang } from '../lib/lang.tsx'
 import { Icon } from '../lib/icons.tsx'
+import { keepCard, ownCard } from '../site/Card.tsx'
 import { Avatar, Button, Field, IconButton, useAct, useToast } from '../lib/ui.tsx'
 
 interface Q { total: number; done: number; next: { q: string; options: string[] } | null }
@@ -30,6 +31,7 @@ function Quiz({ s }: { s: GuestState }) {
 export function Rewards({ s, menu, brief }: { s: GuestState; menu: Menu; brief?: boolean }) {
   const r = s.rewards, [phone, setPhone] = useState(''), { act, busy } = useAct(), { t, name } = useLang()
   if (!r.dishName) return null
+  const own = ownCard(s.restaurant.slug)
   const found = menu.dishes.find(d => d.name === r.dishName), dish = found ? name(found) : r.dishName, have = r.points ?? 0, left = r.threshold - have, stamps = r.mode === 'visits'
   const redeem = () => void act(() => api('/guest/redeem', {}), t('Sent to the staff to confirm'))
   if (brief) return <motion.button type="button" className="prize" disabled={busy} onClick={redeem} initial={{ opacity: 0, y: -14 }} animate={{ opacity: 1, y: 0 }}>{found && <span><DishPic dish={found} /></span>}<b>{t('Your free {dish} is ready', { dish })}</b><em>{t('Get it now')}</em></motion.button>
@@ -37,10 +39,11 @@ export function Rewards({ s, menu, brief }: { s: GuestState; menu: Menu; brief?:
     <h2>{r.points === null ? t('Earn a free {dish}', { dish }) : r.redeemable || left <= 0 ? t('Your free {dish} is ready', { dish }) : t(!stamps ? '{n} points to a free {dish}' : left === 1 ? 'One more visit to a free {dish}' : '{n} more visits to a free {dish}', { n: left, dish })}</h2>
     {stamps ? <ol className="stamps" aria-label={t('{n} of {all} stamps', { n: Math.min(have, r.threshold), all: r.threshold })}>{Array.from({ length: r.threshold }, (_, i) => <motion.li key={i} className={i < have ? 'on' : ''} initial={{ scale: i < have ? 1.7 : 0.9, opacity: 0, rotate: i < have ? 14 : 0 }} animate={{ scale: 1, opacity: 1, rotate: i < have ? (i % 2 ? 7 : -8) : 0 }} transition={{ delay: 0.1 + i * 0.07, type: 'spring', damping: 13, stiffness: 260 }}>{i < have ? <Icon n="check" size={22} /> : i + 1}</motion.li>)}<motion.li className="gift" initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ delay: 0.1 + r.threshold * 0.07, type: 'spring', damping: 12 }}>{found ? <DishPic dish={found} /> : <Icon n="gift" size={26} />}</motion.li></ol>
       : r.points !== null && <div className="points"><strong className="num">{have}</strong><div className="track" role="progressbar" aria-valuenow={have} aria-valuemin={0} aria-valuemax={r.threshold} aria-label={t('Points')}><motion.i initial={{ width: 0 }} animate={{ width: `${Math.min(1, have / r.threshold) * 100}%` }} transition={{ duration: 0.9 }} /></div><span className="dim">{r.threshold}</span></div>}
-    {r.points === null ? <form className="stack" onSubmit={(e: FormEvent) => { e.preventDefault(); void act(() => api('/guest/member', { phone }), t('You are collecting rewards')) }}>
+    {r.points === null ? <form className="stack" onSubmit={(e: FormEvent) => { e.preventDefault(); void act(async () => { const { card } = await api('/guest/member', { phone }); if (card) keepCard(s.restaurant.slug, card) }, t('You are collecting rewards')) }}>
       <p className="dim">{t(stamps ? 'You get one stamp for each paid visit. {n} stamps gets you one free.' : 'You earn points when the bill is paid. {n} points gets you one free.', { n: r.threshold })}</p>
       <Field label={t('Phone number')} hint={t('Used only for your rewards at this restaurant.')}><input type="tel" required minLength={7} value={phone} onChange={e => setPhone(e.target.value)} autoComplete="tel" /></Field><Button type="submit" kind="main" icon="gift" disabled={busy}>{t('Start collecting')}</Button>
     </form> : r.redeemable ? <Button kind="main" icon="gift" wide disabled={busy} onClick={redeem}>{t('Get it now')}</Button> : <p className="dim">{t('Collecting on {phone}. This meal is added when you pay.', { phone: r.phone! })}</p>}
+    {r.points !== null && own && <a className="btn btn-soft" href={'/c/' + own} target="_blank" rel="noreferrer"><Icon n="star" size={19} />{t('Open my loyalty card')}</a>}
   </section>
 }
 /** The birthday offer: told once, then ready in that week. Staff take the discount off the bill. */

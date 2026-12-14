@@ -84,7 +84,7 @@ function Seated({ onLeave }: { onLeave: () => void }) {
         <button type="button" className={`call-btn ${asked ? 'on' : ''}`} onClick={() => setCall(true)}><Icon n="bell" /><span>{t(asked ? (asked.assignedName ? 'Coming' : 'Called') : 'Call')}</span></button>
       </header>
       <main className="guest-main">
-        {tab === 'menu' && <>{s.rewards.redeemable && <Rewards s={s} menu={menu} brief />}<MenuTab menu={menu} cur={s.restaurant.currency} happy={s.happy} usual={s.cart.some(c => c.dinerId === s.me.id) ? [] : usualOf(s.restaurant.slug, s.visit.id, menu)} count={id => s.cart.filter(c => c.dishId === id).reduce((n, c) => n + c.qty, 0)} onAdd={async list => { for (const { dish, ...a } of list) await api('/guest/cart', { ...a, dishId: dish.id }) }} /></>}
+        {tab === 'menu' && <>{s.rewards.redeemable && <Rewards s={s} menu={menu} brief />}<MenuTab menu={menu} slug={s.restaurant.slug} ask={s.restaurant.waiter && '/guest/ask'} cur={s.restaurant.currency} happy={s.happy} usual={s.cart.some(c => c.dinerId === s.me.id) ? [] : usualOf(s.restaurant.slug, s.visit.id, menu)} count={id => s.cart.filter(c => c.dishId === id).reduce((n, c) => n + c.qty, 0)} onAdd={async list => { for (const { dish, ...a } of list) await api('/guest/cart', { ...a, dishId: dish.id }) }} /></>}
         {tab === 'order' && <OrderTab s={s} menu={menu} onMenu={() => setTab('menu')} onPlay={() => setTab('play')} />}
         {tab === 'play' && <PlayTab s={s} menu={menu} />}
         {tab === 'bill' && <BillTab s={s} menu={menu} onMenu={() => setTab('menu')} />}

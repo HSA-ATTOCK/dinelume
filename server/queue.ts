@@ -5,6 +5,7 @@ import type { QueueEntry, Restaurant } from '../shared/types.ts'
 import { blockedReason, Fail, id, token, toRestaurant, type Ctx, type Row } from './core.ts'
 import { body, int, maybeEmail, phone, str, type Env } from './input.ts'
 import * as S from './service.ts'
+import { alertHall } from './push.ts'
 import { pub, type Kit } from './app.ts'
 
 const HALF_DAY = 12 * 3600e3
@@ -53,8 +54,9 @@ export function queueRoutes(app: Hono<Env>, { ctx, ip, stream }: Kit) {
   app.post('/api/queue/:slug', async c => {
     await limit.check('queue:' + ip(c), 20, 3600e3)
     const r = toRestaurant(await bySlug(c.req.param('slug'))), reason = shut(r); if (reason) throw new Fail(409, reason)
-    const code = await joinQueue(ctx, r.id, await body(c, z.object({ name: str(40, 1), phone, party: int(1, 30), email: maybeEmail })))
+    const b = await body(c, z.object({ name: str(40, 1), phone, party: int(1, 30), email: maybeEmail })), code = await joinQueue(ctx, r.id, b)
     await queueChanged(ctx, r.id, 'queue')
+    alertHall(ctx, r.id, { title: 'Somebody joined the queue', body: `${b.name}, ${b.party} ${b.party === 1 ? 'guest' : 'guests'}`, url: '/app/floor', tag: 'queue:' + code })
     return c.json({ code })
   })
   app.get('/api/wait/:code', async c => {

@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../server/app.ts'
 import { DEFAULT_SETTINGS, type Ctx } from '../server/core.ts'
 import { daily } from '../server/daily.ts'
-import { openReader } from '../server/menu-photo.ts'
+import { openAi } from '../server/ai.ts'
 import { ensurePlatform } from '../server/setup.ts'
 import { siteHead } from '../server/site.ts'
 import { addDays, dayIn, zonedToUtc } from '../shared/time.ts'
 import type { GuestState, StaffState } from '../shared/types.ts'
-import { menu as photo, sent, settled, testCtx } from './ctx.ts'
+import { says, sent, settled, testCtx } from './ctx.ts'
 
 const DAY = 86400e3
 let ctx: Ctx, stop: () => Promise<void>, app: ReturnType<typeof createApp>
@@ -39,7 +39,7 @@ const order = (vid: string, dishId: string, qty = 1, size: string | null = null)
 const guest = async (name = 'Gus') => { const c = new Client(), qr = (await owner.ok('/staff/qr'))[0].qr; await c.ok(`/table/${qr}/join`, { name }); return c }
 
 beforeEach(async () => {
-  ({ ctx, stop } = await testCtx()); app = createApp(ctx); photo.page = { sections: [] }
+  ({ ctx, stop } = await testCtx()); app = createApp(ctx)
   await ensurePlatform(ctx, ADMIN, PASS); admin = await login(ADMIN); owner = new Client()
   const { me } = await owner.ok('/signup', { name: 'Olive Tree', ownerName: 'Ann', email: OWNER, password: PASS, currency: 'USD', tz: 'UTC', color: '#114422', phone: '5550001111', start: 'cafe' })
   rid = me.restaurant.id; slug = me.restaurant.slug
@@ -252,16 +252,16 @@ describe('a menu from a photo', () => {
   const data = 'data:image/jpeg;base64,/9j/AAAA'
   it('is read, checked and saved without doubles', async () => {
     const d = { description: '', veg: true, spice: 0, look: 'soup' as const, sizes: [] }
-    photo.page = { sections: [{ name: ' Starters ', dishes: [{ ...d, name: 'Tomato  soup', price: 4.5 }, { ...d, name: 'Wings', price: null, spice: 9, sizes: [{ name: 'Half', price: 5 }, { name: 'Full', price: 9 }] }, { ...d, name: 'Odd', price: -3 }, { ...d, name: '  ', price: 1 }] }, { name: 'Empty', dishes: [] }] }
+    says.menu = () => ({ sections: [{ name: ' Starters ', dishes: [{ ...d, name: 'Tomato  soup', price: 4.5 }, { ...d, name: 'Wings', price: null, spice: 9, sizes: [{ name: 'Half', price: 5 }, { name: 'Full', price: 9 }] }, { ...d, name: 'Odd', price: -3 }, { ...d, name: '  ', price: 1 }] }, { name: 'Empty', dishes: [] }] })
     const { sections } = await owner.ok('/staff/menu-photo', { data })
     expect(sections).toMatchObject([{ name: 'Starters', dishes: [{ name: 'Tomato soup', price: 450, sizes: [] }, { name: 'Wings', price: 500, spice: 3, sizes: [{ name: 'Half', price: 500 }, { name: 'Full', price: 900 }] }, { name: 'Odd', price: null }] }]); expect(sections).toHaveLength(1)
     expect((await owner.req('/staff/menu-import', { sections })).s).toBe(400)
     sections[0].dishes[2].price = 700; expect(await owner.ok('/staff/menu-import', { sections })).toEqual({ n: 3 }); expect(await owner.ok('/staff/menu-import', { sections })).toEqual({ n: 0 })
     expect((await dishes()).map(x => [x.name, x.price])).toEqual([['Tomato soup', 450], ['Wings', 500], ['Odd', 700]]); expect((await owner.ok('/staff/menu')).categories).toHaveLength(4)
     expect((await (await hire('waiter')).req('/staff/menu-photo', { data })).s).toBe(403); expect((await owner.req('/staff/menu-photo', { data: 'data:text/html;base64,AAAA' })).s).toBe(400)
-    ctx.read = null; expect(await owner.ok('/staff/menu-photo')).toEqual({ on: false }); expect((await owner.req('/staff/menu-photo', { data })).s).toBe(409)
+    ctx.ai = null; expect(await owner.ok('/staff/menu-photo')).toEqual({ on: false }); expect((await owner.req('/staff/menu-photo', { data })).s).toBe(409)
   })
-  it('stays off without a key', () => { expect(openReader({})).toBeNull(); expect(openReader({ ANTHROPIC_API_KEY: ' ' })).toBeNull() })
+  it('stays off without a key', () => { expect(openAi({})).toBeNull(); expect(openAi({ GEMINI_API_KEY: ' ' })).toBeNull() })
 })
 
 describe('getting started', () => {

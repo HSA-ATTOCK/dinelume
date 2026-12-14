@@ -56,6 +56,17 @@ export function cardRoutes(st: Hono<Env>, { ctx, boss, active, floor, done }: To
   })
   st.post('/cards/:id/stop', active, boss, async c => { if (!await db.run('UPDATE cards SET stopped=? WHERE id=? AND rid=? AND stopped IS NULL', Date.now(), c.req.param('id')!, c.get('rid'))) throw new Fail(409, 'This card is already stopped.'); return c.json({ ok: true }) })
 
+  /** The discount our welcome back email promised. It works once. */
+  st.post('/visit/:id/welcome', active, floor, async c => {
+    const b = await body(c, z.object({ dinerId: key })), r = c.get('r'), now = Date.now()
+    const v = await db.tx(async () => {
+      const v = await S.getVisit(ctx, r.id, c.req.param('id')!)
+      if (!r.settings.winbackPct || !await db.run('UPDATE members SET welcome=NULL WHERE rid=? AND welcome>? AND phone=(SELECT phone FROM diners WHERE id=? AND vid=?)', r.id, now, b.dinerId, v.id)) throw new Fail(409, 'This guest has no welcome back offer right now.')
+      await db.run('UPDATE visits SET discount=GREATEST(discount,?) WHERE id=?', r.settings.winbackPct, v.id)
+      return v
+    })
+    return done(c, v.id)
+  })
   /** Staff give the birthday discount, after a look at something with a date of birth on it. */
   st.post('/visit/:id/birthday', active, floor, async c => {
     const b = await body(c, z.object({ dinerId: key })), r = c.get('r')

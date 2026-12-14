@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { DISHES } from '../src/food/dishes.js'
 import { sceneFor, showOf } from '../shared/scenes.ts'
 import { chairs, homography, SAMPLE_PLAN } from '../shared/floor.ts'
@@ -55,6 +56,9 @@ describe('food animations', () => {
   it('has a drawing for every match', () => { for (const id of ['biryani', 'biryaniVeg', 'biryaniMeat', 'pizza', 'pizzaPlain', 'pizzaVeg', 'pizzaChicken', 'burger', 'burgerGold', 'jamun', 'naan', 'naanPlain', 'lassi', 'lassiPlain', 'shake', 'kebab', 'makhani', 'curryChicken']) expect(DISHES[id], id).toBeTruthy() })
 })
 
+describe('dishes on the table', () => {
+  it('has a 3D file for every dish scene', () => { for (const id of Object.keys(DISHES)) expect(readFileSync(`public/ar/${id}.glb`).subarray(0, 4).toString(), id).toBe('glTF') })
+})
 describe('replay', () => {
   const M = 60e3, d: ReplayDay = { date: 'x', tz: 'UTC', from: 0, to: 60 * M, visits: [{ id: 'v', tableIds: ['a', 'b'], guests: 5, from: 0, to: 50 * M }], orders: [{ visitId: 'v', number: 101, created: 5 * M, accepted: 11 * M, due: 20 * M, ready: 32 * M, served: 34 * M }], calls: [{ visitId: 'v', tableId: 'a', kind: 'water', from: 36 * M, to: 41 * M }], payments: [{ at: 45 * M, amount: 900 }] }
   const at = (m: number) => momentAt(d, m * M, { a: 4, b: 4 })

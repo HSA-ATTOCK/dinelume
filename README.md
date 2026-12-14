@@ -67,7 +67,7 @@ To add a dish: describe it in `src/food/dishes.js`, add any new ingredient to `s
 
 ## Stock, profit and menu photos
 
-- **Menu from a photo:** on **Menu**, choose **Read a paper menu**. It lists the dishes and prices it found, and nothing is saved until you have checked them. It needs `ANTHROPIC_API_KEY`, and each photo costs a little on that account. Without the key the button is hidden.
+- **Menu from a photo:** on **Menu**, choose **Read a paper menu**. It lists the dishes and prices it found, and nothing is saved until you have checked them. It needs `GEMINI_API_KEY`. Without the key the button is hidden.
 - **Stock:** add ingredients, then say how much each dish uses under **Recipes**. Every accepted order takes its ingredients away. You get a warning at the level you chose, and a dish sells out by itself when there is not enough left for one more.
 - **Profit:** shows what each dish costs and what you keep. Only ingredients are taken off, not wages, rent or tax.
 
@@ -79,6 +79,35 @@ On **Kitchen**, open the printer settings on the device the printer is connected
 
 - **Shifts:** plan the week, clock in and out, and see hours and tips per person. Tips go to everyone who was clocked in when the guest paid, or to whoever took the payment. Choose under **Settings**.
 - **Branches:** an owner can add more restaurants under **Branches** and switch between them with the same login. Each branch has its own menu, staff and stock, and waits for your approval like a new signup.
+
+## AI waiter and Ask your restaurant
+
+Both need `GEMINI_API_KEY`. Without it they are hidden.
+
+- **AI waiter:** guests ask about the menu in their own language and add the suggested dishes with one tap. It only suggests dishes that are on the menu, leaves out sold out ones, and leaves out dishes with an allergen the guest named, so the allergens on the menu must be right.
+- **Ask your restaurant:** the owner or manager types a question about sales, dishes, guests or stock under **Ask** and gets an answer from the restaurant's own numbers.
+- **Daily limit:** each restaurant gets 300 guest questions, 40 owner questions and 30 menu photos a day (`AI_MOST` in `server/ai.ts`). The public demo has its own small limit. An owner can turn the AI waiter off under **Settings**.
+- **Your data at Google:** Google may use what is sent with a free key to improve its products. With a paid key it does not.
+
+## Suggestions, forecast and winning guests back
+
+- **Guests often add:** a dish shows what other tables ordered with it. This comes from past orders and gets better with time.
+- **What to expect:** tomorrow's guests, busiest hour, sales and what to prepare, from the same weekday in past weeks. It needs a few weeks of orders.
+- **Bring guests back:** choose under **Settings** after how many days a guest counts as lost and what you offer. Guests who agreed to emails get one message with a link to stop it. It needs the mailbox, see **Emails**.
+
+## Loyalty card
+
+Put the counter code from **Table codes** at the till. Guests scan it and get their stamp card on their own phone, with nothing to install. Staff open **Loyalty cards** and give a stamp or a reward with one tap. A bill paid at a table stamps the card by itself, and a visit cannot be stamped twice.
+
+## A dish on the table
+
+Guests press **See it on your table** on a dish, turn it in 3D and place it on their real table through the phone's camera. Android uses Google's viewer and iPhones use Quick Look. The dishes are the same as in **Food animations**, matched by name. The files are in `public/ar`. After changing `src/food`, make them again with `npm run ar` (needs Chrome and `playwright-core`).
+
+## Alerts, hands-free kitchen and no internet
+
+- **Alerts:** each person presses **Alerts** once on their own phone. They arrive even when the phone is locked. On an iPhone, add the app to the home screen first and turn alerts on from there.
+- **Hands-free kitchen:** press **Hands-free** on **Kitchen**. New orders are read out, and cooks say "order 12 ready", "table 4 ready" or "order 12 five more minutes" in English. It needs Chrome, Edge or Safari, a microphone and internet.
+- **No internet:** waiters can keep taking orders. Orders wait on that phone and are sent once when the internet is back. Payments, bookings and guests' own phones need the internet.
 
 ## Delivery
 
@@ -133,7 +162,7 @@ All data and photos live in a [Supabase](https://supabase.com) database. Vercel 
 | `DATABASE_URL` | The Supabase address from step 1. Required. `POSTGRES_URL`, the name Supabase's own Vercel connection uses, works too. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Your admin login, 8 characters or more. Read only while no admin login exists. |
 | `MAIL_USER`, `MAIL_PASSWORD` | The mailbox that sends emails, see **Emails**. Without them everything else works and no email is sent. |
-| `ANTHROPIC_API_KEY` | Reads menus from photos. Make one at [platform.claude.com](https://platform.claude.com). Without it only that button is hidden. |
+| `GEMINI_API_KEY` | Runs the AI waiter, Ask your restaurant and menus from photos. Make one at [aistudio.google.com](https://aistudio.google.com/apikey). Without it those three are hidden. |
 | `DEMO=off` | Turns the public demo off |
 
 The app runs in Seoul (`icn1` in `scripts/vercel.mjs`), next to a Supabase project in `ap-northeast-2`. Keep the two close together, or every page gets slower.
@@ -153,7 +182,7 @@ Any computer that keeps running and has a permanent disk works too, with `npm ru
 | `DATA_DIR` | Folder for the built-in database, including photos. Stop the app, then back this up. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Your admin login, read on first start |
 | `MAIL_USER`, `MAIL_PASSWORD` | The mailbox that sends emails, see **Emails**. Without them everything else works and no email is sent. |
-| `ANTHROPIC_API_KEY` | Reads menus from photos. Without it only that button is hidden. |
+| `GEMINI_API_KEY` | Runs the AI waiter, Ask your restaurant and menus from photos. Without it those three are hidden. |
 | `SITE_URL` | The address links in emails start with, such as `https://example.com`. Required for emails. |
 | `SECURE_COOKIES=1` | Set this when serving over HTTPS |
 | `TRUST_PROXY=1` | Set this behind a proxy such as nginx or Caddy |

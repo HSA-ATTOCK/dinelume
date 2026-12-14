@@ -13,6 +13,7 @@ const Book = lazy(() => import('./site/Book.tsx')), BookingPage = lazy(() => imp
 const Forgot = lazy(() => import('./site/Password.tsx').then(m => ({ default: m.Forgot }))), Reset = lazy(() => import('./site/Password.tsx').then(m => ({ default: m.Reset })))
 const Queue = lazy(() => import('./site/Queue.tsx')), Wait = lazy(() => import('./site/Queue.tsx').then(m => ({ default: m.Wait })))
 const Order = lazy(() => import('./site/Order.tsx')), PickupPage = lazy(() => import('./site/Order.tsx').then(m => ({ default: m.PickupPage })))
+const JoinCard = lazy(() => import('./site/Card.tsx')), CardPage = lazy(() => import('./site/Card.tsx').then(m => ({ default: m.CardPage })))
 const Public = lazy(() => import('./site/Public.tsx')), Stop = lazy(() => import('./site/Stop.tsx'))
 const Guest = lazy(() => import('./guest/Guest.tsx')), Staff = lazy(() => import('./staff/Staff.tsx'))
 
@@ -31,6 +32,8 @@ createRoot(document.getElementById('root')!).render(
     <Route path="/wait/:code" element={<Wait />} />
     <Route path="/order/:slug" element={<Order />} />
     <Route path="/pickup/:code" element={<PickupPage />} />
+    <Route path="/card/:slug" element={<JoinCard />} />
+    <Route path="/c/:card" element={<CardPage />} />
     <Route path="/t/:qr" element={<Guest />} />
     <Route path="/stop/:token" element={<Stop />} />
     <Route path="/app/*" element={<Staff />} />

@@ -23,6 +23,7 @@ writeFileSync(`${out}/config.json`, JSON.stringify({
   routes: [
     { src: '/(.*)', headers: safe, continue: true },
     { src: '/assets/(.*)', headers: { 'Cache-Control': 'public, max-age=31536000, immutable' }, continue: true },
+    { src: '/ar/(.*)[.]glb', headers: { 'Content-Type': 'model/gltf-binary', 'Cache-Control': 'public, max-age=86400' }, continue: true },
     // Restaurant pages go through the server, which puts each restaurant's own name and photo in the page for search engines.
     { src: '/(api|uploads|r)/(.*)', dest: '/server' },
     // So does the front page of a restaurant that has its own web address.

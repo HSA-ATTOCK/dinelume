@@ -4,10 +4,10 @@ import { waitUntil } from '@vercel/functions'
 import { getRequestListener } from '@hono/node-server'
 import { createApp } from './app.ts'
 import { CountedLimiter, CountedLive, type Ctx } from './core.ts'
+import { openAi } from './ai.ts'
 import { openPost } from './mail.ts'
 import { openSupabase } from './db-supabase.ts'
 import { HOME } from '../shared/config.ts'
-import { openReader } from './menu-photo.ts'
 import { ensurePlatform, seedDemo } from './setup.ts'
 import { siteHead } from './site.ts'
 
@@ -21,7 +21,7 @@ async function start(host: string | undefined) {
   const db = await openSupabase(url)
   // Restaurants can have their own web addresses here, so links in emails cannot use whichever address the first visitor came to.
   const site = (process.env.SITE_URL || (process.env.VERCEL_ENV === 'production' ? HOME : `https://${host}`)).replace(/\/$/, '')
-  const ctx: Ctx = { db, live: new CountedLive(db), limit: new CountedLimiter(db), demo: process.env.DEMO !== 'off', secure: true, trustProxy: true, post: openPost(process.env), read: openReader(process.env), site, later: p => waitUntil(p) }
+  const ctx: Ctx = { db, live: new CountedLive(db), limit: new CountedLimiter(db), demo: process.env.DEMO !== 'off', secure: true, trustProxy: true, post: openPost(process.env), ai: openAi(process.env), site, later: p => waitUntil(p) }
   const { ADMIN_EMAIL: email, ADMIN_PASSWORD: pass } = process.env
   if (email && pass && pass.length >= 8) await ensurePlatform(ctx, email, pass)
   if (ctx.demo) await seedDemo(ctx, Infinity).catch(e => console.error('The demo could not be filled', e))

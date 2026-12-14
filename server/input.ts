@@ -62,6 +62,7 @@ export const settingsSchema = z.object({
     deliveryOn: z.boolean().default(false), deliveryDrive: int(5, 120).default(20), tips: z.enum(['taker', 'shared']).default('shared'), birthdayOn: z.boolean().default(false), birthdayPct: int(1, 100).default(20),
     areas: z.array(z.object({ name: str(40, 1), fee: price, min: price })).max(30).default([]),
     google: str(300).refine(s => !s || googleLink(s), 'Paste the review link from Google, starting with https://.').default(''),
+    winbackOn: z.boolean().default(false), winbackDays: int(14, 365).default(45), winbackPct: int(0, 100).default(15), waiterOn: z.boolean().default(true),
     happy: z.object({ on: z.boolean(), name: str(30, 1), from: time, to: time, days: z.array(int(0, 6)).max(7), pct: int(1, 90), categories: z.array(key).max(40) }).refine(h => h.from < h.to, 'Happy hour must end after it starts.').refine(h => !h.on || h.days.length, 'Choose at least one day for happy hour.').default(DEFAULT_SETTINGS.happy),
   }).refine(s => !s.deliveryOn || s.areas.length, 'Add at least one delivery area, or turn delivery off.').refine(s => new Set(s.areas.map(a => a.name.toLowerCase())).size === s.areas.length, 'Two delivery areas have the same name.').refine(s => s.open < s.close, 'Closing time must be after opening time.'),
 })

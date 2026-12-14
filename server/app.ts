@@ -14,6 +14,8 @@ import { bookingRoutes } from './booking.ts'
 import { takeawayRoutes } from './takeaway.ts'
 import { queueRoutes } from './queue.ts'
 import { guestRoutes } from './guest.ts'
+import { loyaltyRoutes } from './loyalty.ts'
+import { waiterRoutes } from './waiter.ts'
 import { staffRoutes } from './staff.ts'
 import { platformRoutes } from './platform.ts'
 import { siteRoutes } from './site.ts'
@@ -22,7 +24,7 @@ export interface Kit {
   ctx: Ctx; ip: (c: C) => string; cookie: (c: C, name: string, v: string, days: number) => void
   userOf: (c: C) => Promise<Row | undefined>; stream: (c: C, topics: string[], kinds?: string[]) => Promise<Response>
 }
-export const pub = (ctx: Ctx, r: Restaurant): PublicRestaurant => ({ slug: r.slug, name: r.name, tagline: r.tagline, color: r.color, currency: r.currency, logo: r.logo, address: r.settings.address, phone: r.settings.phone, open: r.settings.open, close: r.settings.close, closedDays: r.settings.closedDays, closedDates: r.settings.closedDates, queueOn: r.settings.queueOn, takeawayOn: r.settings.takeawayOn, deliveryOn: r.settings.deliveryOn && r.settings.areas.length > 0, google: r.settings.google, langs: r.settings.langs, emails: !!ctx.post && !r.demo })
+export const pub = (ctx: Ctx, r: Restaurant): PublicRestaurant => ({ slug: r.slug, name: r.name, tagline: r.tagline, color: r.color, currency: r.currency, logo: r.logo, address: r.settings.address, phone: r.settings.phone, open: r.settings.open, close: r.settings.close, closedDays: r.settings.closedDays, closedDates: r.settings.closedDates, queueOn: r.settings.queueOn, takeawayOn: r.settings.takeawayOn, deliveryOn: r.settings.deliveryOn && r.settings.areas.length > 0, google: r.settings.google, langs: r.settings.langs, emails: !!ctx.post && !r.demo, waiter: !!ctx.ai && r.settings.waiterOn })
 
 export function createApp(ctx: Ctx) {
   const { db, live, limit } = ctx
@@ -71,10 +73,10 @@ export function createApp(ctx: Ctx) {
     await db.run('UPDATE sessions SET rid=? WHERE hash=?', to.id === u.home ? null : to.id, sha(getCookie(c, 'staff')!))
     return c.json({ me: await me((await userOf(c))!) })
   })
-  /** The link at the end of a birthday email. */
+  /** The link at the end of a birthday or welcome back email. */
   app.post('/api/stop/:token', async c => {
     await limit.check('stop:' + ip(c), 30, 3600e3)
-    if (!await db.run('UPDATE members SET email=NULL WHERE stop=?', c.req.param('token'))) throw new Fail(404, 'This link is not known.')
+    if (!await db.run('UPDATE members SET email=NULL,news=0 WHERE stop=?', c.req.param('token'))) throw new Fail(404, 'This link is not known.')
     return c.json({ ok: true })
   })
   const dummy = hashPass('nobody')
@@ -157,6 +159,8 @@ export function createApp(ctx: Ctx) {
   queueRoutes(app, kit)
   takeawayRoutes(app, kit)
   guestRoutes(app, kit)
+  loyaltyRoutes(app, kit)
+  waiterRoutes(app, kit)
   staffRoutes(app, kit)
   platformRoutes(app, kit)
   siteRoutes(app, kit)

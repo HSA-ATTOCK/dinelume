@@ -9,11 +9,12 @@ import { birthday, body, date, key, lang, maybeEmail, method, phone, str, type C
 import { cardCode, cardOf, spendCard } from './cards.ts'
 import * as S from './service.ts'
 import { notify } from './mail.ts'
+import { alertStaff } from './push.ts'
 import { onTheWay, receipt } from './letters.ts'
 
 type Gate = MiddlewareHandler<Env>
 /** What every group of staff routes is given. The gates say who may pass: `cooks` is everybody except drivers. */
-export interface Tools { ctx: Ctx; boss: Gate; owner: Gate; active: Gate; floor: Gate; cooks: Gate; carry: Gate; noDemo: Gate; done: (c: C, vid?: string | null, kind?: string) => Promise<Response> }
+export interface Tools { ctx: Ctx; boss: Gate; owner: Gate; active: Gate; floor: Gate; cooks: Gate; carry: Gate; noDemo: Gate; ip: (c: C) => string; done: (c: C, vid?: string | null, kind?: string) => Promise<Response> }
 /** Takeaway handover, translations, customers and the day replay. */
 export function ownerRoutes(st: Hono<Env>, { ctx, boss, active, floor, carry, done }: Tools) {
   const { db } = ctx
@@ -29,6 +30,7 @@ export function ownerRoutes(st: Hono<Env>, { ctx, boss, active, floor, carry, do
     if (!t.delivery) throw new Fail(409, 'The guest collects this order.')
     if (b.uid && !await db.get("SELECT 1 FROM users WHERE id=? AND rid=? AND role='driver'", b.uid, c.get('rid'))) throw new Fail(404, 'That driver is no longer on your team.')
     await db.run('UPDATE takeaway SET driver=? WHERE vid=?', b.uid, t.vid)
+    if (b.uid && b.uid !== t.driver) alertStaff(ctx, c.get('rid'), ['driver'], () => ({ title: 'A delivery for you', body: `${t.name}, ${t.area ?? ''}`.replace(/, $/, ''), url: '/app/deliveries', tag: 'drive:' + t.vid }), b.uid)
     return done(c, t.vid)
   })
   /** The food has left the kitchen, or came back after a wrong press. */
@@ -85,7 +87,7 @@ export function ownerRoutes(st: Hono<Env>, { ctx, boss, active, floor, carry, do
     return done(c, null, 'menu')
   })
 
-  st.get('/members', boss, async c => c.json((await db.all('SELECT * FROM members WHERE rid=? ORDER BY last DESC NULLS LAST,seq DESC LIMIT 2000', c.get('rid'))).map((m): Member => ({ phone: m.phone, name: m.name, points: m.points, stamps: m.stamps, visits: m.visits, spent: m.spent, lastAt: m.last, email: m.email, birthday: m.birthday }))))
+  st.get('/members', boss, async c => c.json((await db.all('SELECT * FROM members WHERE rid=? ORDER BY last DESC NULLS LAST,seq DESC LIMIT 2000', c.get('rid'))).map((m): Member => ({ phone: m.phone, name: m.name, points: m.points, stamps: m.stamps, visits: m.visits, spent: m.spent, lastAt: m.last, email: m.email, birthday: m.birthday, news: !!m.news && !!m.email }))))
   st.post('/member', boss, async c => {
     const b = await body(c, z.object({ phone, name: str(60, 1), email: maybeEmail, birthday: birthday.nullable() })), rid = c.get('rid')
     await db.run('INSERT INTO members(rid,phone,name,email,birthday) VALUES(?,?,?,?,?) ON CONFLICT(rid,phone) DO UPDATE SET name=excluded.name,email=excluded.email,birthday=excluded.birthday', rid, b.phone, b.name, b.email || null, b.birthday)
