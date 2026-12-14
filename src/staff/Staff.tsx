@@ -27,10 +27,22 @@ export default function Staff() {
   const [me, setMe] = useState<Me | null | undefined>(), go = useNavigate()
   const load = () => { api<{ me: Me | null }>('/me').then(r => setMe(r.me), () => setTimeout(load, 3000)) }
   useEffect(load, [])
+  const out = async () => { await api('/logout', {}).catch(() => {}); go('/login') }
   if (me === undefined) return <div style={{ height: '100dvh' }}><Spinner text="Opening the restaurant" /></div>
   if (!me) return <Navigate to="/login" replace />
-  if (me.role === 'platform' || !me.restaurant) return <Navigate to="/platform" replace />
-  return <Shell me={me} refreshMe={load} onOut={async () => { await api('/logout', {}).catch(() => {}); go('/login') }} />
+  if (me.role === 'platform' || !me.restaurant) return <Navigate to="/admin" replace />
+  if (me.restaurant.status === 'pending' || me.restaurant.status === 'declined') return <Approval me={me} check={load} onOut={out} />
+  return <Shell me={me} refreshMe={load} onOut={out} />
+}
+
+/** What a new owner sees until the seller has answered. It opens by itself after a yes. */
+function Approval({ me, check, onOut }: { me: Me; check: () => void; onOut: () => void }) {
+  const r = me.restaurant!, waits = r.status === 'pending'
+  usePageTitle(waits ? 'Waiting for approval' : 'Not approved')
+  useEffect(() => { if (!waits) return; const i = setInterval(check, 8000); return () => clearInterval(i) }, [waits])
+  return <Problem title={waits ? `${r.name} is waiting for approval` : `${r.name} was not approved`} text={waits ? `We check every new restaurant before it opens, and may call you on ${r.settings.phone}. This page opens your restaurant as soon as we say yes.` : 'We could not approve this signup. If you think that is a mistake, talk to us and we will look again.'}>
+    <div className="row wrap" style={{ justifyContent: 'center' }}>{!waits && <a className="btn btn-main" href="/#talk">Talk to us</a>}<a className={`btn ${waits ? 'btn-main' : 'btn-soft'}`} href="/demo">Try the demo</a><Button kind="ghost" onClick={onOut}>Sign out</Button></div>
+  </Problem>
 }
 
 function Shell({ me, refreshMe, onOut }: { me: Me; refreshMe: () => void; onOut: () => void }) {

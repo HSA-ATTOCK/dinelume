@@ -55,7 +55,7 @@ export class OpenLive implements Live {
 export class CountedLive implements Live {
   constructor(private db: Db, private every = 2500) {}
   async emit(topic: string, kind: string) {
-    await this.db.run('INSERT INTO changes(topic,kind,n,at) VALUES(?,?,1,?) ON CONFLICT(topic,kind) DO UPDATE SET n=n+1,at=excluded.at', topic, kind, Date.now())
+    await this.db.run('INSERT INTO changes(topic,kind,n,at) VALUES(?,?,1,?) ON CONFLICT(topic,kind) DO UPDATE SET n=changes.n+1,at=excluded.at', topic, kind, Date.now())
   }
   async stream(topics: string[], wants: (topic: string, kind: string) => boolean, lastId: string | undefined) {
     const rows = (await this.db.all(`SELECT topic,kind,n FROM changes WHERE topic IN (${topics.map(() => '?').join(',')})`, ...topics)).filter(x => wants(x.topic, x.kind))
@@ -85,7 +85,7 @@ export class CountedLimiter implements Limiter {
   constructor(private db: Db) {}
   async check(key: string, max: number, ms: number) {
     const now = Date.now()
-    const h = await this.db.get('INSERT INTO limits(key,n,until) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET n=CASE WHEN until<? THEN 1 ELSE n+1 END,until=CASE WHEN until<? THEN excluded.until ELSE until END RETURNING n', sha(key), now + ms, now, now)
+    const h = await this.db.get('INSERT INTO limits(key,n,until) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET n=CASE WHEN limits.until<? THEN 1 ELSE limits.n+1 END,until=CASE WHEN limits.until<? THEN excluded.until ELSE limits.until END RETURNING n', sha(key), now + ms, now, now)
     if (h!.n > max) throw slowDown()
   }
   async clear(key: string) { await this.db.run('DELETE FROM limits WHERE key=?', sha(key)) }
@@ -107,6 +107,7 @@ export const toRestaurant = (r: Row): Restaurant => ({
   status: r.status, trialEnds: r.trial_ends, settings: { ...DEFAULT_SETTINGS, ...JSON.parse(r.settings) }, demo: !!r.demo,
 })
 export function blockedReason(r: Restaurant): string | null {
+  if (r.status === 'pending' || r.status === 'declined') return 'This restaurant is not open yet.'
   if (r.status === 'paused') return 'This restaurant is paused.'
   if (r.status === 'trial' && r.trialEnds < Date.now()) return 'The free trial has ended.'
   return null

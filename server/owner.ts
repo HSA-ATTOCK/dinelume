@@ -43,7 +43,7 @@ export function ownerRoutes(st: Hono<Env>, { ctx, done, ...gates }: Tools) {
     return done(c, null, 'menu')
   })
 
-  st.get('/members', boss, async c => c.json((await db.all('SELECT * FROM members WHERE rid=? ORDER BY last DESC NULLS LAST,rowid DESC LIMIT 2000', c.get('rid'))).map((m): Member => ({ phone: m.phone, name: m.name, points: m.points, stamps: m.stamps, visits: m.visits, spent: m.spent, lastAt: m.last }))))
+  st.get('/members', boss, async c => c.json((await db.all('SELECT * FROM members WHERE rid=? ORDER BY last DESC NULLS LAST,seq DESC LIMIT 2000', c.get('rid'))).map((m): Member => ({ phone: m.phone, name: m.name, points: m.points, stamps: m.stamps, visits: m.visits, spent: m.spent, lastAt: m.last }))))
   st.post('/member/delete', boss, async c => {
     const b = await body(c, z.object({ phone })), rid = c.get('rid')
     await db.tx(async () => {
@@ -65,7 +65,7 @@ export function ownerRoutes(st: Hono<Env>, { ctx, done, ...gates }: Tools) {
     const ids = new Set(visits.map(v => v.id)), first = visits[0]?.from ?? start, last = Math.max(first + 3600e3, ...visits.map(v => v.to ?? now)), q = 900e3
     const out: ReplayDay = {
       date: day, tz, from: Math.floor(first / q) * q, to: visits.some(v => !v.to) ? last : Math.ceil(last / q) * q, visits,
-      orders: (await db.all("SELECT o.*, MAX(i.ready) ready, MAX(COALESCE(i.served,i.ready)) served, SUM(i.status='cooking') hot FROM orders o JOIN items i ON i.oid=o.id AND i.status!='cancelled' WHERE o.rid=? AND o.status='accepted' AND o.created>=? AND o.created<? GROUP BY o.id ORDER BY o.created", r.id, start, tail))
+      orders: (await db.all("SELECT o.*, MAX(i.ready) ready, MAX(COALESCE(i.served,i.ready)) served, COUNT(*) FILTER (WHERE i.status='cooking') hot FROM orders o JOIN items i ON i.oid=o.id AND i.status!='cancelled' WHERE o.rid=? AND o.status='accepted' AND o.created>=? AND o.created<? GROUP BY o.id ORDER BY o.created", r.id, start, tail))
         .filter(o => ids.has(o.vid)).map(o => ({ visitId: o.vid, number: o.number, created: o.created, accepted: o.accepted, due: o.due, ready: o.hot ? null : o.ready, served: o.hot ? null : o.served })),
       calls: (await db.all('SELECT * FROM calls WHERE rid=? AND created>=? AND created<?', r.id, start, tail)).filter(x => ids.has(x.vid)).map(x => ({ visitId: x.vid, tableId: x.tid, kind: x.kind, from: x.created, to: x.done })),
       payments: (await db.all("SELECT vid,amount,created FROM payments WHERE rid=? AND status='confirmed' AND created>=? AND created<?", r.id, start, tail)).filter(p => ids.has(p.vid)).map(p => ({ at: p.created, amount: p.amount })),

@@ -38,7 +38,8 @@ export interface HappyNow { name: string; pct: number; categories: string[]; to:
 export interface QueueEntry { id: string; name: string; phone: string; party: number; status: 'waiting' | 'called' | 'seated' | 'left'; createdAt: number; calledAt: number | null }
 export interface Restaurant {
   id: string; slug: string; name: string; tagline: string; color: string; currency: string; logo: string | null
-  status: 'trial' | 'active' | 'paused'; trialEnds: number; settings: Settings; demo: boolean
+  /** New signups wait as "pending" until the seller approves or declines them. */
+  status: 'pending' | 'declined' | 'trial' | 'active' | 'paused'; trialEnds: number; settings: Settings; demo: boolean
 }
 /** A restaurant that wants to talk about a price. */
 export interface Enquiry { id: string; restaurant: string; name: string; contact: string; tables: number | null; message: string; created: number }

@@ -5,7 +5,7 @@ import { blockedReason, checkPass, Fail, hashPass, sha, tidy, token, toRestauran
 import * as S from './service.ts'
 import { createRestaurant, seedDemo } from './setup.ts'
 import type { Me, PublicRestaurant, Restaurant } from '../shared/types.ts'
-import { body, currency, email, hex, password, str, tz, type C, type Env } from './input.ts'
+import { body, currency, email, hex, password, phone, str, tz, type C, type Env } from './input.ts'
 import { bookingRoutes } from './booking.ts'
 import { takeawayRoutes } from './takeaway.ts'
 import { queueRoutes } from './queue.ts'
@@ -66,8 +66,8 @@ export function createApp(ctx: Ctx) {
   app.post('/api/logout', async c => { const t = getCookie(c, 'staff'); if (t) await db.run('DELETE FROM sessions WHERE hash=?', sha(t)); deleteCookie(c, 'staff', { path: '/' }); return c.json({ ok: true }) })
   app.post('/api/signup', async c => {
     await limit.check('signup:' + ip(c), 5, 3600e3)
-    const b = await body(c, z.object({ name: str(60, 2), ownerName: str(60, 1), email, password, currency, tz, color: hex, start: z.enum(['hall', 'cafe', 'blank']) }))
-    const { uid } = await createRestaurant(ctx, b)
+    const b = await body(c, z.object({ name: str(60, 2), ownerName: str(60, 1), email, password, currency, tz, color: hex, phone, start: z.enum(['hall', 'cafe', 'blank']) }))
+    const { uid } = await createRestaurant(ctx, b, true)
     await signIn(c, uid)
     return c.json({ me: await me((await db.get('SELECT * FROM users WHERE id=?', uid))!) })
   })
@@ -92,7 +92,7 @@ export function createApp(ctx: Ctx) {
       if (!t.length) throw new Fail(409, 'Every demo table is taken right now. Try the staff view.')
       return c.json({ to: '/t/' + (t.find(x => x.label === '5') ?? t[0]).qr })
     }
-    await signIn(c, (await db.get('SELECT id FROM users WHERE rid=? AND role=? ORDER BY rowid', r.id, b.role))!.id)
+    await signIn(c, (await db.get('SELECT id FROM users WHERE rid=? AND role=? ORDER BY seq', r.id, b.role))!.id)
     return c.json({ to: { waiter: '/app/floor', kitchen: '/app/kitchen', owner: '/app' }[b.role] })
   })
 

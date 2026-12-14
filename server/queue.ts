@@ -9,7 +9,7 @@ import { pub, type Kit } from './app.ts'
 
 const HALF_DAY = 12 * 3600e3
 const toEntry = (q: Row): QueueEntry => ({ id: q.id, name: q.name, phone: q.phone, party: q.party, status: q.status, createdAt: q.created, calledAt: q.called })
-const rows = async (c: Ctx, rid: string) => c.db.all("SELECT * FROM queue WHERE rid=? AND status IN('waiting','called') AND created>? ORDER BY created,rowid", rid, Date.now() - HALF_DAY)
+const rows = async (c: Ctx, rid: string) => c.db.all("SELECT * FROM queue WHERE rid=? AND status IN('waiting','called') AND created>? ORDER BY created,seq", rid, Date.now() - HALF_DAY)
 export const queueOf = async (c: Ctx, rid: string) => (await rows(c, rid)).map(toEntry)
 export const queueChanged = async (c: Ctx, rid: string, kind = 'state') => { await Promise.all([S.bump(c, rid, null, kind), c.live.emit('q:' + rid, 'state')]) }
 

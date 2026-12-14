@@ -22,6 +22,7 @@ export function staffRoutes(app: Hono<Env>, { ctx, userOf, stream }: Kit) {
   st.use('*', async (c, next) => {
     const u = await userOf(c); if (!u?.rid) throw new Fail(401, 'Sign in to continue.')
     const row = await S.restaurantRow(ctx, u.rid)
+    if (row.status === 'pending' || row.status === 'declined') throw new Fail(403, 'This restaurant has not been approved yet.')
     c.set('user', u); c.set('rid', u.rid); c.set('row', row); c.set('r', toRestaurant(row))
     await next()
   })
@@ -150,13 +151,13 @@ export function staffRoutes(app: Hono<Env>, { ctx, userOf, stream }: Kit) {
   })
   st.post('/order/:id/items', active, async c => {
     const b = await body(c, z.object({ from: z.enum(['cooking', 'ready']), station: str(24).optional() })), o = await orderOf(c), to = b.from === 'cooking' ? 'ready' : 'served', s = b.station ?? null
-    await db.run('UPDATE items SET status=?,ready=COALESCE(ready,?),served=? WHERE oid=? AND status=? AND (? IS NULL OR station=?)', to, Date.now(), to === 'served' ? Date.now() : null, o.id, b.from, s, s)
+    await db.run('UPDATE items SET status=?,ready=COALESCE(ready,?),served=? WHERE oid=? AND status=? AND (?::text IS NULL OR station=?)', to, Date.now(), to === 'served' ? Date.now() : null, o.id, b.from, s, s)
     return await done(c, o.vid, to === 'ready' ? 'ready' : 'state')
   })
   st.post('/order/:id/delay', active, async c => {
     const b = await body(c, z.object({ minutes: int(1, 60) })), o = await orderOf(c)
     if (o.status !== 'accepted') throw new Fail(409, 'Accept the order first.')
-    await db.run('UPDATE orders SET due=MAX(due,?)+? WHERE id=?', Date.now(), b.minutes * 60e3, o.id)
+    await db.run('UPDATE orders SET due=GREATEST(due,?)+? WHERE id=?', Date.now(), b.minutes * 60e3, o.id)
     return await done(c, o.vid)
   })
   st.post('/soldout', active, async c => {
@@ -199,7 +200,7 @@ export function staffRoutes(app: Hono<Env>, { ctx, userOf, stream }: Kit) {
       days: days.map(d => ({ day: d, sales: sum(pays.filter(p => p.day === d)) })),
       hours: Array.from({ length: 24 }, (_, h) => ({ hour: h, sales: Math.round(sum(pays.filter(p => p.hour === h)) / 14) })),
       methods: ['cash', 'card', 'wallet', 'bank'].map(m => ({ method: m, sales: sum(pays.filter(p => p.method === m)) })),
-      best: await db.all("SELECT i.name, SUM(i.qty) qty, SUM(i.qty*i.price) sales FROM items i JOIN orders o ON o.id=i.oid WHERE o.rid=? AND o.status='accepted' AND i.status!='cancelled' AND o.created>=? GROUP BY i.dish ORDER BY qty DESC LIMIT 7", r.id, start),
+      best: await db.all("SELECT MAX(i.name) AS name, SUM(i.qty) qty, SUM(i.qty*i.price) sales FROM items i JOIN orders o ON o.id=i.oid WHERE o.rid=? AND o.status='accepted' AND i.status!='cancelled' AND o.created>=? GROUP BY i.dish ORDER BY qty DESC LIMIT 7", r.id, start),
       reviews: await db.all('SELECT r.stars,r.text,r.created,d.name FROM reviews r JOIN diners d ON d.id=r.did WHERE r.rid=? ORDER BY r.created DESC LIMIT 8', r.id), rating: { avg: avg.a, n: avg.n },
     })
   })
@@ -237,7 +238,7 @@ export function staffRoutes(app: Hono<Env>, { ctx, userOf, stream }: Kit) {
     await db.tx(async () => { await syncTables(ctx, rid, p); await db.run('UPDATE restaurants SET floor=? WHERE id=?', JSON.stringify(p), rid) })
     return await done(c)
   })
-  st.get('/qr', boss, async c => c.json(await db.all('SELECT id,label,seats,qr FROM tables WHERE rid=? AND live=1 ORDER BY CAST(label AS INTEGER),label', c.get('rid'))))
+  st.get('/qr', boss, async c => c.json(await db.all("SELECT id,label,seats,qr FROM tables WHERE rid=? AND live=1 ORDER BY substring(label from '^[0-9]+')::numeric NULLS FIRST,label", c.get('rid'))))
   st.post('/qr/:id/renew', boss, noDemo, async c => { await db.run('UPDATE tables SET qr=? WHERE rid=? AND id=?', token().slice(0, 16), c.get('rid'), c.req.param('id')!); return c.json({ ok: true }) })
   st.post('/settings', owner, noDemo, async c => {
     const b = await body(c, settingsSchema)
@@ -246,7 +247,7 @@ export function staffRoutes(app: Hono<Env>, { ctx, userOf, stream }: Kit) {
   })
   st.get('/site', boss, async c => c.json(siteOf(await S.restaurantRow(ctx, c.get('rid')))))
   st.post('/site', boss, noDemo, async c => { const b = await body(c, siteSchema); await db.run('UPDATE restaurants SET site=? WHERE id=?', JSON.stringify(b), c.get('rid')); return c.json(b) })
-  st.get('/team', owner, async c => c.json(await db.all('SELECT id,name,email,role FROM users WHERE rid=? ORDER BY rowid', c.get('rid'))))
+  st.get('/team', owner, async c => c.json(await db.all('SELECT id,name,email,role FROM users WHERE rid=? ORDER BY seq', c.get('rid'))))
   st.post('/team', owner, noDemo, async c => {
     const b = await body(c, z.object({ name: str(60, 1), email, password, role: z.enum(['manager', 'waiter', 'kitchen']) }))
     if (Number((await db.get('SELECT COUNT(*) n FROM users WHERE rid=?', c.get('rid')))!.n) >= MOST.staff) throw new Fail(400, `You can have up to ${MOST.staff} logins.`)

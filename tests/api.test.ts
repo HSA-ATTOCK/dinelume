@@ -33,8 +33,10 @@ async function dinner() {
   return { qr, a, b, w, dish, state: () => a.ok<GuestState>('/guest/state'), floor: () => w.ok<StaffState>('/staff/state') }
 }
 
+/** Approves everybody who is waiting, for tests about something else. */
+const letIn = () => ctx.db.run("UPDATE restaurants SET status='trial',trial_ends=? WHERE status='pending'", Date.now() + 86400e3)
 /** The demo collects visits; this switches it to points. */
-const usePoints = () => ctx.db.run("UPDATE restaurants SET settings=json_set(settings,'$.rewardMode','points')")
+const usePoints = () => ctx.db.run("UPDATE restaurants SET settings=jsonb_set(settings::jsonb,'{rewardMode}','\"points\"')::text")
 
 describe('a whole dinner', () => {
   it('runs from scan to review, and the split adds up', async () => {
@@ -113,7 +115,7 @@ describe('a whole dinner', () => {
 describe('protection', () => {
   it('keeps restaurants apart', async () => {
     const o = new Client()
-    await o.ok('/signup', { name: 'Other Place', ownerName: 'Z', email: 'z@z.com', password: 'longenough', currency: 'USD', tz: 'UTC', color: '#112233', start: 'cafe' })
+    await o.ok('/signup', { name: 'Other Place', ownerName: 'Z', email: 'z@z.com', password: 'longenough', currency: 'USD', tz: 'UTC', color: '#112233', phone: '+44 20 7946 0000', start: 'cafe' }); await letIn()
     const w = await demo('waiter'), f = await w.ok<StaffState>('/staff/state'), v = f.visits[0], ord = v.orders[0]
     for (const [p, b] of [[`/staff/visit/${v.id}/close`, { force: true }], [`/staff/item/${ord.items[0].id}`, { status: 'ready' }], [`/staff/order/${ord.id}/items`, { from: 'cooking' }], [`/staff/call/${f.calls[0].id}/done`, {}], [`/staff/visit/${v.id}/pay`, { amount: 1, tip: 0, method: 'cash' }]] as const)
       expect((await o.req(p, b)).s).toBe(404)
@@ -177,7 +179,7 @@ describe('booking and map', () => {
 })
 
 describe('restaurant website', () => {
-  const owner = async (n: string) => { const c = new Client(); await c.ok('/signup', { name: n, ownerName: 'Owner', email: `${n.toLowerCase().replace(/\W/g, '')}@test.invalid`, password: 'long-enough-1', currency: 'USD', tz: 'UTC', color: '#2f9c8f', start: 'cafe' }); return { c, slug: (await c.ok('/me')).me.restaurant.slug as string } }
+  const owner = async (n: string) => { const c = new Client(); await c.ok('/signup', { name: n, ownerName: 'Owner', email: `${n.toLowerCase().replace(/\W/g, '')}@test.invalid`, password: 'long-enough-1', currency: 'USD', tz: 'UTC', color: '#2f9c8f', phone: '5550003333', start: 'cafe' }); await letIn(); return { c, slug: (await c.ok('/me')).me.restaurant.slug as string } }
   it('stays private until published, then shows the menu but no private settings', async () => {
     const a = await owner('Blue Door'), b = await owner('Other Place'), anon = new Client(), site = await a.c.ok('/staff/site')
     expect((await anon.req('/site/' + a.slug)).s).toBe(404)
@@ -205,7 +207,7 @@ describe('restaurant website', () => {
 })
 
 describe('closed days, happy hour and the queue', () => {
-  const own = async () => { const c = new Client(); await c.ok('/signup', { name: 'Test Cafe', ownerName: 'Owner', email: 'o@t.invalid', password: 'long-enough-1', currency: 'USD', tz: 'UTC', color: '#2f9c8f', start: 'cafe' }); return c }
+  const own = async () => { const c = new Client(); await c.ok('/signup', { name: 'Test Cafe', ownerName: 'Owner', email: 'o@t.invalid', password: 'long-enough-1', currency: 'USD', tz: 'UTC', color: '#2f9c8f', phone: '+44 20 7946 0000', start: 'cafe' }); await letIn(); return c }
   const settings = async (c: Client, patch: any) => { const r = (await c.ok<StaffState>('/staff/state')).restaurant; return c.req('/staff/settings', { name: r.name, tagline: r.tagline, color: r.color, currency: r.currency, logo: r.logo, settings: { ...r.settings, ...patch } }) }
   const dish = { name: 'Flat white', description: '', price: 400, station: 'Kitchen', spice: 0, allergens: [], veg: true, sizes: [], art: { kind: 'drink', hue: 20 }, photo: null, prepMin: 5, dealDishId: null, dealPrice: null, popular: false }
   const happy = { on: true, name: 'Happy hour', from: '00:00', to: '23:59', days: [0, 1, 2, 3, 4, 5, 6], pct: 25, categories: [] as string[] }
@@ -277,7 +279,7 @@ describe('takeaway, languages, rewards and replay', () => {
     const c = await order(g), o3 = (await w.ok<StaffState>('/staff/state')).visits.find(x => x.orders[0]?.status === 'placed' && x.takeaway?.name === 'Lina')!
     await w.ok(`/staff/order/${o3.orders[0].id}/decline`, {}); expect((await g.ok('/pickup/' + c.b.code)).status).toBe('declined')
     await order(g); await order(g); expect((await order(g)).s).toBe(409)
-    const own = new Client(); await own.ok('/signup', { name: 'Off Cafe', ownerName: 'O', email: 'z@t.invalid', password: 'long-enough-1', currency: 'USD', tz: 'UTC', color: '#2f9c8f', start: 'cafe' })
+    const own = new Client(); await own.ok('/signup', { name: 'Off Cafe', ownerName: 'O', email: 'z@t.invalid', password: 'long-enough-1', currency: 'USD', tz: 'UTC', color: '#2f9c8f', phone: '+44 20 7946 0000', start: 'cafe' }); await letIn()
     expect((await g.ok('/takeaway/off-cafe')).reason).toBeTruthy(); expect((await g.req('/takeaway/off-cafe', { name: 'A', phone: '5550001111', pickup: null, items: [{ dishId: 'x', size: null, qty: 1 }] })).s).toBe(409)
   })
   it('keeps translations until the words they translate change', async () => {
@@ -300,6 +302,23 @@ describe('takeaway, languages, rewards and replay', () => {
     const o = await demo('owner'), m = (await o.ok('/staff/members')).find((x: any) => x.phone === '5550009999'); expect(m).toMatchObject({ stamps: 7, visits: 1, spent: 7350 })
     await o.ok('/staff/member/delete', { phone: '5550009999' }); expect((await o.ok('/staff/members')).some((x: any) => x.phone === '5550009999')).toBe(false)
     expect((await w.req('/staff/members')).s).toBe(403)
+  })
+  it('keeps a new signup shut until the seller approves it', async () => {
+    const o = new Client(), form = { name: 'New Place', ownerName: 'Ann', email: 'ann@new.invalid', password: 'long-enough-1', phone: '+44 20 7946 0000', currency: 'USD', tz: 'UTC', color: '#112233', start: 'cafe' }
+    expect((await o.req('/signup', { ...form, phone: '' })).s).toBe(400); expect((await o.ok('/signup', form)).me.restaurant.status).toBe('pending')
+    const status = async () => (await o.ok('/me')).me.restaurant.status, { id, slug } = (await o.ok('/me')).me.restaurant
+    const { qr } = (await ctx.db.get('SELECT qr FROM tables WHERE rid=? LIMIT 1', id))!, guest = new Client()
+    const shut = async () => { for (const x of ['/staff/state', '/staff/menu', '/staff/qr', '/staff/live']) expect((await o.req(x)).s, x).toBe(403); expect((await o.req('/staff/team', {})).s).toBe(403); expect((await guest.req(`/table/${qr}/join`, { name: 'A' })).s).toBe(402); expect((await guest.req('/site/' + slug)).s).toBe(404) }
+    await shut()
+    for (const c of [o, guest, await demo('owner')]) expect((await c.req(`/platform/restaurants/${id}/approve`, {})).s).toBe(401)
+    await ensurePlatform(ctx, 'seller@example.com', 'local-test-only'); const a = new Client(), at = `/platform/restaurants/${id}`; await a.ok('/login', { email: 'seller@example.com', password: 'local-test-only' })
+    expect((await a.ok('/platform/restaurants')).find((r: any) => r.id === id)).toMatchObject({ status: 'pending', ownerName: 'Ann', owner: form.email, settings: { phone: '+442079460000' } })
+    expect((await a.req(at, { status: 'active' })).s).toBe(409)
+    await a.ok(at + '/decline', {}); expect(await status()).toBe('declined'); await shut(); expect((await a.req(at + '/decline', {})).s).toBe(409)
+    await a.ok(at + '/approve', {}); expect(await status()).toBe('trial'); expect((await a.req(at + '/approve', {})).s).toBe(409)
+    expect((await o.ok('/staff/state')).restaurant.trialEnds).toBeGreaterThan(Date.now() + 13.9 * 86400e3); await guest.ok(`/table/${qr}/join`, { name: 'A' })
+    await a.ok('/platform/restaurants', { name: 'By Hand', ownerName: 'Bo', email: 'bo@new.invalid', password: 'long-enough-1', currency: 'USD', tz: 'UTC', start: 'cafe' })
+    expect((await a.ok('/platform/restaurants')).find((r: any) => r.name === 'By Hand').status).toBe('trial')
   })
   it('passes on a restaurant that wants to talk about a price', async () => {
     const v = new Client(), ask = { restaurant: 'Olive Yard', name: 'Sam', contact: '+44 7700 900123', tables: 18, message: 'Two floors' }

@@ -1,6 +1,6 @@
 import { lazy, StrictMode, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter, Link, Route, Routes } from 'react-router'
+import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router'
 import { MotionConfig } from 'motion/react'
 import '@fontsource-variable/unbounded/index.css'
 import '@fontsource-variable/onest/index.css'
@@ -29,7 +29,8 @@ createRoot(document.getElementById('root')!).render(
     <Route path="/pickup/:code" element={<PickupPage />} />
     <Route path="/t/:qr" element={<Guest />} />
     <Route path="/app/*" element={<Staff />} />
-    <Route path="/platform" element={<Platform />} />
+    <Route path="/admin" element={<Platform />} />
+    <Route path="/platform" element={<Navigate to="/admin" replace />} />
     <Route path="*" element={<Problem title="This page does not exist" text="The link may be old or mistyped."><Link className="btn btn-main" to="/">Go to the home page</Link></Problem>} />
   </Routes></Suspense></BrowserRouter></ToastHost></MotionConfig></StrictMode>,
 )

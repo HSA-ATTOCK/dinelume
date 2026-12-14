@@ -24,9 +24,13 @@ npm start
 
 `shared/config.ts` holds the product name and trial length. The site shows no prices: restaurants send a message and you agree a price with each one. If you change the name, also change it in `index.html` and `public/manifest.webmanifest`.
 
-## Your own panel
+## Your admin panel
 
-Sign in at `/login`. On Vercel, use the `ADMIN_EMAIL` and `ADMIN_PASSWORD` you set. On your own computer, the details are in `data/platform-login.txt` (created on first start). There you see who wants to talk about a price, add restaurants, pause accounts, extend trials and reset the demo. Change the password after the first sign-in.
+Sign in at `/login` and you land on `/admin`. On Vercel, use the `ADMIN_EMAIL` and `ADMIN_PASSWORD` you set. On your own computer, the details are in `data/platform-login.txt` (created on first start). Change the password after the first sign-in.
+
+Every restaurant that signs up waits here until you press **Approve** or **Decline**. Until then its owner sees only a waiting page, and guests cannot use it. The free trial starts when you approve. Declined signups stay in a list, so you can still approve them later. Restaurants you add yourself open at once.
+
+You also see who wants to talk about a price, pause accounts, extend trials and reset the demo.
 
 ## Adding a restaurant's real hall
 
@@ -55,33 +59,37 @@ Every restaurant has its own public page at `/r/its-name`. The owner or manager 
 - **Rewards:** choose stamps for visits or points for spending under **Settings**. **Customers** lists everyone who joined, and you can delete anyone from it.
 - **Replay:** **Replay** plays any past day in the 3D hall and lists the slowest moments. It uses the current hall map.
 
-## Putting it on Vercel
+## Putting it on Vercel with Supabase
 
-The app runs on Vercel with a free-to-start [Turso](https://turso.tech) database, which holds all data and photos.
+All data and photos live in a [Supabase](https://supabase.com) database. Vercel runs the app.
 
-1. In Vercel, choose **Add New, Project** and import this repository. Leave the build settings as they are.
-2. In the project, open **Storage** and add **Turso**. Choose a database region next to your function region (Vercel uses Washington, D.C. unless you change it). A nearby database keeps the app fast.
-3. Under **Settings, Environment Variables**, check that `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` are there, and add `ADMIN_EMAIL` and `ADMIN_PASSWORD` for your own panel.
-4. Deploy again. The tables are created on the first visit.
-5. Add your domain under **Settings, Domains** before printing any table codes.
+1. In Supabase, open your project and press **Connect**. Copy the **Transaction pooler** address (port 6543) and put your database password in place of `[YOUR-PASSWORD]`. If the password has symbols such as `@` or `#`, reset it to one with only letters and numbers under **Database, Settings**.
+2. In Vercel, choose **Add New, Project** and import this repository. Leave the build settings as they are.
+3. Add the settings below under **Environment Variables**, then deploy. The tables are created on the first visit.
+4. Add your domain under **Settings, Domains** before printing any table codes.
 
 | Setting | Meaning |
 | --- | --- |
-| `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | The database. Required. |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Your panel login, 8 characters or more. Read only while no panel login exists. |
+| `DATABASE_URL` | The Supabase address from step 1. Required. `POSTGRES_URL`, the name Supabase's own Vercel connection uses, works too. |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Your admin login, 8 characters or more. Read only while no admin login exists. |
 | `DEMO=off` | Turns the public demo off |
+
+The app runs in Mumbai (`bom1` in `scripts/vercel.mjs`), next to a Supabase project in `ap-south-1`. Keep the two close together, or every page gets slower.
+
+Supabase also offers tables through a public web address. Row level security is on for every table with no rules, so nothing can be read that way. Keep it like that: only the app's own server needs the data.
 
 Screens on Vercel check for changes every 2.5 seconds. On your own server they hear at once.
 
 ## Putting it on your own server
 
-Any computer that keeps running and has a permanent disk works too, with `npm run build` and `npm start`. Use HTTPS; installing the app requires it. Everything is in one file, `app.db`, inside `DATA_DIR`.
+Any computer that keeps running and has a permanent disk works too, with `npm run build` and `npm start`. Use HTTPS; installing the app requires it. Without `DATABASE_URL`, data is kept in a built-in Postgres in the `db` folder inside `DATA_DIR`.
 
 | Setting | Meaning |
 | --- | --- |
 | `PORT` | Port to listen on, default 8787 |
-| `DATA_DIR` | Folder for the database, including photos. Back this up. |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Your panel login, read on first start |
+| `DATABASE_URL` | Use Supabase instead of the built-in database |
+| `DATA_DIR` | Folder for the built-in database, including photos. Stop the app, then back this up. |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Your admin login, read on first start |
 | `SECURE_COOKIES=1` | Set this when serving over HTTPS |
 | `TRUST_PROXY=1` | Set this behind a proxy such as nginx or Caddy |
 | `DEMO=off` | Turns the public demo off |
@@ -98,3 +106,5 @@ Print table codes only after the site has its final address, because the address
 ## Tests
 
 `npm test`
+
+Every server test runs twice: with the built-in database, and over the network the way Vercel reaches Supabase. To run the second kind against a real Postgres, set `TEST_DATABASE_URL` to an empty database. **Never use your live one: everything in it is wiped.** Then run `npx vitest run --project hosted --no-file-parallelism`.

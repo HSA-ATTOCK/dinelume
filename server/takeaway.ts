@@ -21,7 +21,7 @@ export function takeawayRoutes(app: Hono<Env>, { ctx, ip, stream }: Kit) {
     return Array.from({ length: 7 }, (_, i) => dayIn(noon + i * 86400e3, r.settings.tz)).map(d => ({ date: d, times: pickupTimes(r.settings, d, now) })).filter(d => d.times.length)
   }
   const prize = async (r: Restaurant) => r.settings.rewardDishId ? await db.get('SELECT * FROM dishes WHERE id=? AND rid=?', r.settings.rewardDishId, r.id) : undefined
-  const open = async (rid: string, phone: string | null) => Number((await db.get('SELECT COUNT(*) n FROM takeaway t JOIN visits v ON v.id=t.vid WHERE t.rid=? AND (? IS NULL OR t.phone=?) AND v.closed IS NULL', rid, phone, phone))!.n)
+  const open = async (rid: string, phone: string | null) => Number((await db.get('SELECT COUNT(*) n FROM takeaway t JOIN visits v ON v.id=t.vid WHERE t.rid=? AND (?::text IS NULL OR t.phone=?) AND v.closed IS NULL', rid, phone, phone))!.n)
 
   app.get('/api/takeaway/:slug', async c => {
     const r = await bySlug(c.req.param('slug')), now = Date.now(), reason = shut(r), m = await S.menuOf(ctx, r.id), p = await prize(r)

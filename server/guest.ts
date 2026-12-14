@@ -18,7 +18,7 @@ export function guestRoutes(app: Hono<Env>, { ctx, ip, cookie, stream }: Kit) {
 
   app.get('/api/table/:qr', async c => {
     const t = await tableByQr(c.req.param('qr')), r = toRestaurant(await S.restaurantRow(ctx, t.rid)), v = await S.visitAt(ctx, t.rid, t.id), d = await dinerOf(c)
-    const diners = v ? await db.all('SELECT name,color FROM diners WHERE vid=? ORDER BY created,rowid', v.id) : []
+    const diners = v ? await db.all('SELECT name,color FROM diners WHERE vid=? ORDER BY created,seq', v.id) : []
     return c.json({ restaurant: pub(r), label: t.label, seats: t.seats, blocked: !!blockedReason(r), joined: !!v && d?.vid === v.id, diners })
   })
   app.post('/api/table/:qr/join', async c => {
@@ -72,8 +72,8 @@ export function guestRoutes(app: Hono<Env>, { ctx, ip, cookie, stream }: Kit) {
     if (d.soldOut) throw new Fail(409, `${d.name} is sold out.`)
     if (b.deal && !(await S.menuOf(ctx, rid)).dishes.some(x => x.dealDishId === d.id && x.dealPrice != null)) throw new Fail(409, 'That deal has ended.')
     await db.tx(async () => {
-      const same = b.deal ? undefined : await db.get('SELECT id FROM cart WHERE vid=? AND did=? AND dish=? AND size IS ? AND note=? AND deal=0', v.id, me, d.id, b.size, b.note)
-      if (same) return await db.run('UPDATE cart SET qty=MIN(50,qty+?) WHERE id=?', b.qty, same.id)
+      const same = b.deal ? undefined : await db.get('SELECT id FROM cart WHERE vid=? AND did=? AND dish=? AND size IS NOT DISTINCT FROM ? AND note=? AND deal=0', v.id, me, d.id, b.size, b.note)
+      if (same) return await db.run('UPDATE cart SET qty=LEAST(50,qty+?) WHERE id=?', b.qty, same.id)
       if (Number((await db.get('SELECT COUNT(*) n FROM cart WHERE vid=?', v.id))!.n) >= 80) throw new Fail(409, 'Place this order first, then add more.')
       return await db.run('INSERT INTO cart(id,vid,did,dish,size,deal,qty,note) VALUES(?,?,?,?,?,?,?,?)', id(), v.id, me, d.id, b.size, b.deal ? 1 : 0, b.deal ? 1 : b.qty, b.note)
     })
@@ -97,7 +97,7 @@ export function guestRoutes(app: Hono<Env>, { ctx, ip, cookie, stream }: Kit) {
   g.post('/call', async c => {
     const b = await body(c, z.object({ kind: z.enum(['waiter', 'water', 'napkins', 'bill']) })), v = c.get('visit')
     await limit.check('call:' + v.id, 15, 600e3)
-    await db.run('INSERT INTO calls(id,rid,vid,tid,kind,created) SELECT ?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM calls WHERE vid=? AND kind=? AND done IS NULL)', id(), c.get('r').id, v.id, JSON.parse(v.tids)[0], b.kind, Date.now(), v.id, b.kind)
+    await db.run('INSERT INTO calls(id,rid,vid,tid,kind,created) SELECT ?,?,?,?,?,?::bigint WHERE NOT EXISTS(SELECT 1 FROM calls WHERE vid=? AND kind=? AND done IS NULL)', id(), c.get('r').id, v.id, JSON.parse(v.tids)[0], b.kind, Date.now(), v.id, b.kind)
     return await changed(c, 'call')
   })
   g.post('/call/cancel', async c => { await db.run('UPDATE calls SET done=? WHERE vid=? AND done IS NULL', Date.now(), c.get('visit').id); return await changed(c) })

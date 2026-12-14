@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
+import { TRIAL_DAYS } from '../shared/config.ts'
 import { Fail, id, toRestaurant } from './core.ts'
 import { body, currency, email, int, password, str, tz, type Env } from './input.ts'
 import * as S from './service.ts'
@@ -13,14 +14,22 @@ export function platformRoutes(app: Hono<Env>, { ctx, ip, userOf }: Kit) {
   const { db } = ctx, p = new Hono<Env>()
   p.use('*', async (c, next) => { if ((await userOf(c))?.role !== 'platform') throw new Fail(401, 'Sign in with the platform login.'); await next() })
   p.get('/restaurants', async c => c.json((await db.all(`SELECT r.*, (SELECT COUNT(*) FROM tables WHERE rid=r.id AND live=1) tables, (SELECT COUNT(*) FROM orders WHERE rid=r.id AND created>?) orders,
-    (SELECT email FROM users WHERE rid=r.id AND role='owner') owner FROM restaurants r ORDER BY created DESC`, Date.now() - 7 * 86400e3))
-    .map(r => ({ ...toRestaurant(r), tables: r.tables, orders7: r.orders, siteOn: siteOf(r).on, owner: r.owner, created: r.created }))))
+    (SELECT email FROM users WHERE rid=r.id AND role='owner') AS owner, (SELECT name FROM users WHERE rid=r.id AND role='owner') AS owner_name FROM restaurants r ORDER BY created DESC`, Date.now() - 7 * 86400e3))
+    .map(r => ({ ...toRestaurant(r), tables: r.tables, orders7: r.orders, siteOn: siteOf(r).on, owner: r.owner, ownerName: r.owner_name, created: r.created }))))
   p.post('/restaurants', async c => {
     await createRestaurant(ctx, await body(c, z.object({ name: str(60, 2), ownerName: str(60, 1), email, password, currency, tz, start: z.enum(['hall', 'cafe', 'blank']) })))
     return c.json({ ok: true })
   })
+  // Both answers say whether they changed anything, so two admins cannot give two different ones without noticing.
+  const answer = async (rid: string, from: string, sql: string, ...a: (string | number)[]) => {
+    if (!await db.run(`UPDATE restaurants SET ${sql} WHERE id=? AND demo=0 AND status IN(${from})`, ...a, rid)) throw new Fail(409, 'Somebody has already answered this signup.')
+    await S.bump(ctx, rid)
+  }
+  p.post('/restaurants/:id/approve', async c => { await answer(c.req.param('id'), "'pending','declined'", "status='trial',trial_ends=?", Date.now() + TRIAL_DAYS * 86400e3); return c.json({ ok: true }) })
+  p.post('/restaurants/:id/decline', async c => { await answer(c.req.param('id'), "'pending'", "status='declined'"); return c.json({ ok: true }) })
   p.post('/restaurants/:id', async c => {
     const b = await body(c, z.object({ status: z.enum(['trial', 'active', 'paused']), extendDays: int(0, 365).default(0) })), r = await S.restaurantRow(ctx, c.req.param('id'))
+    if (r.status === 'pending' || r.status === 'declined') throw new Fail(409, 'Approve this restaurant first.')
     await db.run('UPDATE restaurants SET status=?,trial_ends=? WHERE id=?', b.status, b.extendDays ? Math.max(Date.now(), r.trial_ends) + b.extendDays * 86400e3 : r.trial_ends, r.id)
     await S.bump(ctx, r.id)
     return c.json({ ok: true })

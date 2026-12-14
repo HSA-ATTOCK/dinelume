@@ -21,7 +21,7 @@ export function assertActive(r: Restaurant) { const b = blockedReason(r); if (b)
 // ---- menu
 export const toDish = (d: Row): Dish => ({ ...JSON.parse(d.data), id: d.id, categoryId: d.cid, soldOut: !!d.sold_out })
 export async function menuOf(c: Ctx, rid: string): Promise<Menu> {
-  const [cats, dishes] = await Promise.all([c.db.all('SELECT id,name,sort,tr FROM categories WHERE rid=? ORDER BY sort', rid), c.db.all('SELECT * FROM dishes WHERE rid=? ORDER BY sort,rowid', rid)])
+  const [cats, dishes] = await Promise.all([c.db.all('SELECT id,name,sort,tr FROM categories WHERE rid=? ORDER BY sort', rid), c.db.all('SELECT * FROM dishes WHERE rid=? ORDER BY sort,seq', rid)])
   return { categories: cats.map(x => ({ id: x.id, name: x.name, sort: x.sort, tr: x.tr ? JSON.parse(x.tr) : undefined })), dishes: dishes.map(toDish) }
 }
 export async function dishOf(c: Ctx, rid: string, did: string) {
@@ -47,9 +47,9 @@ export async function loadVisits(c: Ctx, r: Restaurant, rows: Row[]): Promise<Vi
   if (!rows.length) return []
   const ids = rows.map(v => v.id), q = marks(ids.length)
   const [diners, orders, items, pays, away] = await Promise.all([
-    c.db.all(`SELECT d.*, (SELECT COALESCE(SUM(ok),0) FROM quiz WHERE did=d.id) score, (SELECT COUNT(*) FROM quiz WHERE did=d.id) answered FROM diners d WHERE vid IN (${q}) ORDER BY created,rowid`, ...ids),
+    c.db.all(`SELECT d.*, (SELECT COALESCE(SUM(ok),0) FROM quiz WHERE did=d.id) score, (SELECT COUNT(*) FROM quiz WHERE did=d.id) answered FROM diners d WHERE vid IN (${q}) ORDER BY created,seq`, ...ids),
     c.db.all(`SELECT * FROM orders WHERE vid IN (${q}) ORDER BY created`, ...ids),
-    c.db.all(`SELECT i.* FROM items i JOIN orders o ON o.id=i.oid WHERE o.vid IN (${q}) ORDER BY i.rowid`, ...ids),
+    c.db.all(`SELECT i.* FROM items i JOIN orders o ON o.id=i.oid WHERE o.vid IN (${q}) ORDER BY i.seq`, ...ids),
     c.db.all(`SELECT * FROM payments WHERE vid IN (${q}) AND status!='cancelled' ORDER BY created`, ...ids),
     c.db.all(`SELECT * FROM takeaway WHERE vid IN (${q})`, ...ids),
   ])
@@ -96,7 +96,7 @@ export async function addDiner(c: Ctx, v: Row, name: string) {
   return { did, tok }
 }
 export async function cartOf(c: Ctx, r: Restaurant, vid: string): Promise<CartItem[]> {
-  const [rows, menu] = await Promise.all([c.db.all('SELECT * FROM cart WHERE vid=? ORDER BY rowid', vid), menuOf(c, r.id)])
+  const [rows, menu] = await Promise.all([c.db.all('SELECT * FROM cart WHERE vid=? ORDER BY seq', vid), menuOf(c, r.id)])
   return rows.flatMap(x => {
     const dish = menu.dishes.find(d => d.id === x.dish); if (!dish) return []
     const size = dish.sizes.some(s => s.name === x.size) ? x.size : dish.sizes[0]?.name ?? null

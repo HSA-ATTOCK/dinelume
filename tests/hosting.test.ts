@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../server/app.ts'
 import type { Ctx } from '../server/core.ts'
 import { seedDemo } from '../server/setup.ts'
-import { onTurso, testCtx } from './ctx.ts'
+import { hosted, testCtx } from './ctx.ts'
 
 let ctx: Ctx, stop: () => Promise<void>, trips: () => number, one: App, two: App
 type App = ReturnType<typeof createApp>
@@ -45,9 +45,21 @@ describe('when many things happen at once', () => {
   })
 })
 
+describe('what people type', () => {
+  it('is stored exactly, whichever way it is written', async () => {
+    const odd = [`O'Neil? \\ "x" $1 '; DROP TABLE dishes;--`, 'a\\', "'", '\n\t؟ پنیر 🍲', '\\x41', '']
+    await ctx.db.batch(odd.map((t, i) => ['INSERT INTO changes(topic,kind,n,at) VALUES(?,?,?,?)', t, 'batch', i, 1.6]))
+    for (const [i, t] of odd.entries()) { await ctx.db.run('INSERT INTO changes(topic,kind,n,at) VALUES(?,?,?,?)', t, 'one', i, 2 ** 40); expect((await ctx.db.all('SELECT * FROM changes WHERE topic=? ORDER BY kind', t))).toEqual([{ topic: t, kind: 'batch', n: i, at: 2 }, { topic: t, kind: 'one', n: i, at: 2 ** 40 }]) }
+  })
+  it('cannot be reached through the public Supabase address', async () => {
+    expect((await ctx.db.all("SELECT relname FROM pg_class WHERE relkind='r' AND relnamespace='public'::regnamespace AND NOT relrowsecurity"))).toEqual([])
+  })
+})
+
 describe('photos', () => {
   it('are kept in the database and served back', async () => {
-    const r = await call(one, '/api/signup', { name: 'Photo Cafe', ownerName: 'Ann', email: 'ann@example.com', password: 'longenough', currency: 'USD', tz: 'UTC', color: '#ff5a2b', start: 'cafe' })
+    const r = await call(one, '/api/signup', { name: 'Photo Cafe', ownerName: 'Ann', email: 'ann@example.com', password: 'longenough', currency: 'USD', tz: 'UTC', color: '#ff5a2b', phone: '5550003333', start: 'cafe' })
+    await ctx.db.run("UPDATE restaurants SET status='active' WHERE status='pending'")
     const me = r.headers.getSetCookie()[0].split(';')[0], png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')
     const { url } = await (await call(one, '/api/staff/upload', { data: 'data:image/png;base64,' + png.toString('base64') }, me)).json()
     const got = await call(two, url)
@@ -56,7 +68,7 @@ describe('photos', () => {
   })
 })
 
-describe.runIf(onTurso)('on Vercel', () => {
+describe.runIf(hosted)('on Vercel', () => {
   it('tells a screen about changes made on another server, once', async () => {
     const w = await enter('waiter'), live = async (id?: string) => (await call(one, '/api/staff/live', undefined, w, id ? { 'last-event-id': id } : {})).text(), idOf = (t: string) => /^id: (.+)$/m.exec(t)![1]
     const first = await live(); expect(first).toContain('data: hello')

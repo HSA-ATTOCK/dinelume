@@ -20,16 +20,17 @@ export async function syncTables(c: Ctx, rid: string, plan: FloorPlan) {
   await c.db.batch(plan.tables.map((t): Stmt => ['INSERT INTO tables(rid,id,label,seats,qr) VALUES(?,?,?,?,?) ON CONFLICT(rid,id) DO UPDATE SET label=excluded.label,seats=excluded.seats,live=1', rid, t.id, t.label, t.seats, token().slice(0, 16)]))
 }
 
-export interface NewRestaurant { name: string; ownerName: string; email: string; password: string; currency: string; tz: string; color?: string; start?: 'hall' | 'cafe' | 'blank' }
-export async function createRestaurant(c: Ctx, n: NewRestaurant) {
+export interface NewRestaurant { name: string; ownerName: string; email: string; password: string; currency: string; tz: string; color?: string; phone?: string; start?: 'hall' | 'cafe' | 'blank' }
+/** Someone who signs up by themselves waits for approval. The free trial starts when they are let in. */
+export async function createRestaurant(c: Ctx, n: NewRestaurant, waits = false) {
   return await c.db.tx(async () => {
     if (await c.db.get('SELECT 1 FROM users WHERE email=?', n.email)) throw new Fail(409, 'That email already has an account. Sign in instead.')
     const rid = id(), base = n.name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'restaurant'
     let slug = base
     for (let i = 2; await c.db.get('SELECT 1 FROM restaurants WHERE slug=?', slug); i++) slug = `${base}-${i}`
     const plan = { hall: SAMPLE_PLAN, cafe: CAFE_PLAN, blank: BLANK_PLAN }[n.start ?? 'cafe']
-    const s: Settings = { ...DEFAULT_SETTINGS, tz: n.tz }
-    await c.db.run('INSERT INTO restaurants(id,slug,name,color,currency,plan,status,trial_ends,settings,floor,created) VALUES(?,?,?,?,?,?,?,?,?,?,?)', rid, slug, n.name, n.color ?? '#ff5a2b', n.currency, 'starter', 'trial', Date.now() + TRIAL_DAYS * 86400e3, JSON.stringify(s), JSON.stringify(plan), Date.now())
+    const s: Settings = { ...DEFAULT_SETTINGS, tz: n.tz, phone: n.phone ?? '' }
+    await c.db.run('INSERT INTO restaurants(id,slug,name,color,currency,status,trial_ends,settings,floor,created) VALUES(?,?,?,?,?,?,?,?,?,?)', rid, slug, n.name, n.color ?? '#ff5a2b', n.currency, waits ? 'pending' : 'trial', waits ? 0 : Date.now() + TRIAL_DAYS * 86400e3, JSON.stringify(s), JSON.stringify(plan), Date.now())
     await syncTables(c, rid, plan)
     await c.db.batch(['Starters', 'Mains', 'Drinks', 'Desserts'].map((x, i): Stmt => ['INSERT INTO categories(id,rid,name,sort) VALUES(?,?,?,?)', id(), rid, x, i]))
     const uid = id()
@@ -106,7 +107,7 @@ export async function seedDemo(c: Ctx, olderThan = -1): Promise<string> {
     })
     settings.rewardDishId = key.lassi
     await c.db.batch(rows.splice(0))
-    await c.db.run("UPDATE restaurants SET demo=1,plan='pro',status='active',name='Anaar House',tagline='Tandoor and slow curries',color='#ff5a2b',logo=NULL,hall_photo=NULL,site=?,settings=?,floor=?,created=? WHERE id=?", JSON.stringify(DEMO_SITE), JSON.stringify(settings), JSON.stringify(SAMPLE_PLAN), Date.now(), rid)
+    await c.db.run("UPDATE restaurants SET demo=1,status='active',name='Anaar House',tagline='Tandoor and slow curries',color='#ff5a2b',logo=NULL,hall_photo=NULL,site=?,settings=?,floor=?,created=? WHERE id=?", JSON.stringify(DEMO_SITE), JSON.stringify(settings), JSON.stringify(SAMPLE_PLAN), Date.now(), rid)
 
     // two weeks of sample history for the owner's charts, customers and replay
     let seed = 7

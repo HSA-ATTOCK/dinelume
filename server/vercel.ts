@@ -3,19 +3,19 @@ import { readFileSync } from 'node:fs'
 import { getRequestListener } from '@hono/node-server'
 import { createApp } from './app.ts'
 import { CountedLimiter, CountedLive, type Ctx } from './core.ts'
-import { migrate } from './db.ts'
-import { openTurso } from './db-turso.ts'
+import { openSupabase } from './db-supabase.ts'
 import { ensurePlatform, seedDemo } from './setup.ts'
 import { siteHead } from './site.ts'
 
-/** The whole server as one Vercel function. Nothing is kept here: all data lives in Turso. */
+/** The whole server as one Vercel function. Nothing is kept here: all data lives in Supabase. */
 const page = readFileSync(new URL('./index.html', import.meta.url), 'utf8')
 
+// POSTGRES_URL is the name Supabase's own Vercel connection uses.
+const address = () => process.env.DATABASE_URL || process.env.POSTGRES_URL
 async function start() {
-  const url = process.env.TURSO_DATABASE_URL; if (!url) return null
-  const db = openTurso(url, process.env.TURSO_AUTH_TOKEN)
+  const url = address(); if (!url) return null
+  const db = await openSupabase(url)
   const ctx: Ctx = { db, live: new CountedLive(db), limit: new CountedLimiter(db), demo: process.env.DEMO !== 'off', secure: true, trustProxy: true }
-  await migrate(db)
   const { ADMIN_EMAIL: email, ADMIN_PASSWORD: pass } = process.env
   if (email && pass && pass.length >= 8) await ensurePlatform(ctx, email, pass)
   if (ctx.demo) await seedDemo(ctx, Infinity).catch(e => console.error('The demo could not be filled', e))
@@ -30,7 +30,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   if (isApi) {
     if (app) return app.api(req, res)
     res.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
-    return void res.end(JSON.stringify({ error: process.env.TURSO_DATABASE_URL ? 'The database did not answer. Try again in a moment.' : 'No database is connected yet. Add TURSO_DATABASE_URL and TURSO_AUTH_TOKEN in Vercel, then deploy again.' }))
+    return void res.end(JSON.stringify({ error: address() ? 'The database did not answer. Try again in a moment.' : 'No database is connected yet. Add DATABASE_URL from Supabase in Vercel, then deploy again.' }))
   }
   const html = app ? await siteHead(app.ctx, path, `https://${req.headers.host}`, page).catch(() => page) : page
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }).end(html)
