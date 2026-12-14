@@ -16,6 +16,13 @@ import { ownerRoutes } from './owner.ts'
 import { notify } from './mail.ts'
 import * as L from './letters.ts'
 import type { Kit } from './app.ts'
+import type { Tools } from './owner.ts'
+import { cardCode, cardOf, cardRoutes, spendCard } from './cards.ts'
+import { checkDishes, stockRoutes, warnLow } from './stock.ts'
+import { peopleRoutes, TEAM } from './people.ts'
+import { menuPhotoRoutes } from './menu-photo.ts'
+import { branchRoutes } from './branches.ts'
+import { ownBilling } from './billing.ts'
 
 type Next = () => Promise<void>
 export function staffRoutes(app: Hono<Env>, { ctx, userOf, stream }: Kit) {
@@ -31,8 +38,10 @@ export function staffRoutes(app: Hono<Env>, { ctx, userOf, stream }: Kit) {
   const roles = (...rs: Role[]) => async (c: C, next: Next) => { if (!rs.includes(c.get('user').role)) throw new Fail(403, 'Your login does not have access to this.'); await next() }
   const active = async (c: C, next: Next) => { S.assertActive(c.get('r')); await next() }
   const noDemo = async (c: C, next: Next) => { if (c.get('r').demo) throw new Fail(403, 'This is turned off in the demo.'); await next() }
-  const floor = roles('owner', 'manager', 'waiter'), boss = roles('owner', 'manager'), owner = roles('owner')
+  const floor = roles('owner', 'manager', 'waiter'), boss = roles('owner', 'manager'), owner = roles('owner'), cooks = roles('owner', 'manager', 'waiter', 'kitchen'), carry = roles('owner', 'manager', 'waiter', 'driver')
   const done = async (c: C, vid?: string | null, kind = 'state') => { await S.bump(ctx, c.get('rid'), vid, kind); return c.json({ ok: true }) }
+  /** After an order took or gave back ingredients: the menu may have changed, and something may have run low. */
+  const stocked = async (c: C, out: boolean) => { if (out) await S.bump(ctx, c.get('rid'), null, 'menu'); warnLow(ctx, c.get('r')) }
   const tableExists = async (rid: string, tid: string) => { if (!await db.get('SELECT 1 FROM tables WHERE rid=? AND id=? AND live=1', rid, tid)) throw new Fail(404, 'That table does not exist.') }
   const orderOf = async (c: C) => { const o = await db.get('SELECT * FROM orders WHERE id=? AND rid=?', c.req.param('id')!, c.get('rid')); if (!o) throw new Fail(404, 'Order not found.'); return o }
 
@@ -108,22 +117,27 @@ export function staffRoutes(app: Hono<Env>, { ctx, userOf, stream }: Kit) {
   })
   st.post('/visit/:id/order', active, floor, async c => {
     const b = await body(c, z.object({ items: z.array(z.object({ dishId: key, size: str(20).nullable(), qty, note: str(140).default('') })).min(1).max(60) })), v = await S.getVisit(ctx, c.get('rid'), c.req.param('id')!)
-    await S.placeOrder(ctx, c.get('r'), v.id, b.items.map(i => ({ ...i, dinerId: null })), true)
+    await stocked(c, (await S.placeOrder(ctx, c.get('r'), v.id, b.items.map(i => ({ ...i, dinerId: null })), true)).out)
     return await done(c, v.id, 'order')
   })
   st.post('/visit/:id/pay', active, floor, async c => {
-    const b = await body(c, z.object({ amount: int(1, 1e12), tip: int(0, 1e9), method })), r = c.get('r')
+    const b = await body(c, z.object({ amount: int(1, 1e12), tip: int(0, 1e9), method, code: cardCode.optional() })), r = c.get('r')
     const v = await db.tx(async () => {
       const v = await S.getVisit(ctx, r.id, c.req.param('id')!)
       if (b.amount > (await S.fullVisit(ctx, r, v)).bill.remaining) throw new Fail(409, 'That is more than what is left to pay.')
-      await db.run("INSERT INTO payments(id,rid,vid,amount,tip,method,status,created) VALUES(?,?,?,?,?,?,'confirmed',?)", id(), r.id, v.id, b.amount, b.tip, b.method, Date.now())
+      const g = b.method === 'gift' ? await cardOf(ctx, r, 'code', b.code ?? '') : null
+      if (g) await spendCard(ctx, r, g.id, b.amount + b.tip)
+      await db.run("INSERT INTO payments(id,rid,vid,amount,tip,method,status,created,uid,card) VALUES(?,?,?,?,?,?,'confirmed',?,?,?)", id(), r.id, v.id, b.amount, b.tip, b.method, Date.now(), c.get('user').id, g?.id ?? null)
       return v
     })
     return await done(c, v.id)
   })
   st.post('/payment/:id/:act{confirm|cancel}', active, floor, async c => {
-    const p = await db.get('SELECT * FROM payments WHERE id=? AND rid=?', c.req.param('id')!, c.get('rid')); if (!p) throw new Fail(404, 'Payment not found.')
-    if (!await db.run("UPDATE payments SET status=?,created=? WHERE id=? AND status='pending'", c.req.param('act')! === 'confirm' ? 'confirmed' : 'cancelled', Date.now(), p.id)) throw new Fail(409, 'Someone already handled this payment.')
+    const p = await db.get('SELECT * FROM payments WHERE id=? AND rid=?', c.req.param('id')!, c.get('rid')), yes = c.req.param('act')! === 'confirm'; if (!p) throw new Fail(404, 'Payment not found.')
+    await db.tx(async () => {
+      if (!await db.run("UPDATE payments SET status=?,created=?,uid=? WHERE id=? AND status='pending'", yes ? 'confirmed' : 'cancelled', Date.now(), c.get('user').id, p.id)) throw new Fail(409, 'Someone already handled this payment.')
+      if (yes && p.card) await spendCard(ctx, c.get('r'), p.card, p.amount + p.tip)
+    })
     await db.run("UPDATE calls SET done=? WHERE vid=? AND kind='bill' AND done IS NULL", Date.now(), p.vid)
     return await done(c, p.vid)
   })
@@ -136,7 +150,8 @@ export function staffRoutes(app: Hono<Env>, { ctx, userOf, stream }: Kit) {
 
   // ---- orders
   st.post('/order/:id/accept', active, floor, async c => {
-    const vid = await S.acceptOrder(ctx, c.get('r'), c.req.param('id')!)
+    const { vid, out } = await S.acceptOrder(ctx, c.get('r'), c.req.param('id')!)
+    await stocked(c, out)
     tellTaker(c, vid, (t, v) => L.takeawayAnswered(ctx, c.get('row'), c.get('r'), t, v, true))
     return await done(c, vid, 'order')
   })
@@ -150,35 +165,33 @@ export function staffRoutes(app: Hono<Env>, { ctx, userOf, stream }: Kit) {
     tellTaker(c, o.vid, (t, v) => L.takeawayAnswered(ctx, c.get('row'), c.get('r'), t, v, false))
     return await done(c, o.vid)
   })
-  st.post('/item/:id', active, async c => {
+  st.post('/item/:id', active, cooks, async c => {
     const b = await body(c, z.object({ status: z.enum(['cooking', 'ready', 'served', 'cancelled']) }))
     const i = await db.get('SELECT i.*,o.vid FROM items i JOIN orders o ON o.id=i.oid WHERE i.id=? AND o.rid=?', c.req.param('id')!, c.get('rid')); if (!i) throw new Fail(404, 'Item not found.')
     const from: Record<string, string[]> = { cooking: ['ready'], ready: ['cooking', 'served'], served: ['ready', 'cooking'], cancelled: ['cooking', 'ready'] }
     if (b.status === 'cancelled' && !['owner', 'manager'].includes(c.get('user').role)) throw new Fail(403, 'Only a manager can cancel a dish.')
     if (b.status === i.status) return c.json({ ok: true })
     if (!from[b.status].includes(i.status)) throw new Fail(409, 'This dish has already moved on.')
-    await db.tx(async () => {
-      if (b.status === 'cancelled') await S.refundReward(ctx, c.get('r'), 'id', i.id)
-      await db.run('UPDATE items SET status=?,ready=?,served=? WHERE id=?', b.status, b.status === 'cooking' ? null : i.ready ?? Date.now(), b.status === 'served' ? Date.now() : null, i.id)
-    })
+    if (b.status === 'cancelled') await stocked(c, await db.tx(() => S.cancelItem(ctx, c.get('r'), i)))
+    else await db.run('UPDATE items SET status=?,ready=?,served=? WHERE id=?', b.status, b.status === 'cooking' ? null : i.ready ?? Date.now(), b.status === 'served' ? Date.now() : null, i.id)
     if (b.status === 'ready' || b.status === 'cancelled') maybeReady(c, i.vid)
     return await done(c, i.vid, b.status === 'ready' ? 'ready' : 'state')
   })
-  st.post('/order/:id/items', active, async c => {
+  st.post('/order/:id/items', active, cooks, async c => {
     const b = await body(c, z.object({ from: z.enum(['cooking', 'ready']), station: str(24).optional() })), o = await orderOf(c), to = b.from === 'cooking' ? 'ready' : 'served', s = b.station ?? null
     await db.run('UPDATE items SET status=?,ready=COALESCE(ready,?),served=? WHERE oid=? AND status=? AND (?::text IS NULL OR station=?)', to, Date.now(), to === 'served' ? Date.now() : null, o.id, b.from, s, s)
     if (to === 'ready') maybeReady(c, o.vid)
     return await done(c, o.vid, to === 'ready' ? 'ready' : 'state')
   })
-  st.post('/order/:id/delay', active, async c => {
+  st.post('/order/:id/delay', active, cooks, async c => {
     const b = await body(c, z.object({ minutes: int(1, 60) })), o = await orderOf(c)
     if (o.status !== 'accepted') throw new Fail(409, 'Accept the order first.')
     await db.run('UPDATE orders SET due=GREATEST(due,?)+? WHERE id=?', Date.now(), b.minutes * 60e3, o.id)
     return await done(c, o.vid)
   })
-  st.post('/soldout', active, async c => {
+  st.post('/soldout', active, cooks, async c => {
     const b = await body(c, z.object({ dishId: key, soldOut: z.boolean() }))
-    await db.run('UPDATE dishes SET sold_out=? WHERE id=? AND rid=?', b.soldOut ? 1 : 0, b.dishId, c.get('rid'))
+    await db.run('UPDATE dishes SET sold_out=?,auto_out=0 WHERE id=? AND rid=?', b.soldOut ? 1 : 0, b.dishId, c.get('rid'))
     return await done(c, null, 'menu')
   })
 
@@ -217,11 +230,23 @@ export function staffRoutes(app: Hono<Env>, { ctx, userOf, stream }: Kit) {
       today: { sales: sum(td), tips: td.reduce((s, p) => s + p.tip, 0), orders: Number((await db.get("SELECT COUNT(*) n FROM orders WHERE rid=? AND status='accepted' AND created>=?", r.id, t0))!.n), bills: td.length, lastWeek: sum(pays.filter(p => p.day === days[6] && p.created <= now - 7 * 86400e3)) },
       days: days.map(d => ({ day: d, sales: sum(pays.filter(p => p.day === d)) })),
       hours: Array.from({ length: 24 }, (_, h) => ({ hour: h, sales: Math.round(sum(pays.filter(p => p.hour === h)) / 14) })),
-      methods: ['cash', 'card', 'wallet', 'bank'].map(m => ({ method: m, sales: sum(pays.filter(p => p.method === m)) })),
+      cards: Number((await db.get('SELECT COALESCE(SUM(amount),0) n FROM cards WHERE rid=? AND created>=?', r.id, t0))!.n),
+      methods: ['cash', 'card', 'wallet', 'bank', 'gift'].map(m => ({ method: m, sales: sum(pays.filter(p => p.method === m)) })),
       best: await db.all("SELECT MAX(i.name) AS name, SUM(i.qty) qty, SUM(i.qty*i.price) sales FROM items i JOIN orders o ON o.id=i.oid WHERE o.rid=? AND o.status='accepted' AND i.status!='cancelled' AND o.created>=? GROUP BY i.dish ORDER BY qty DESC LIMIT 7", r.id, start),
       reviews: await db.all('SELECT r.stars,r.text,r.created,d.name FROM reviews r JOIN diners d ON d.id=r.did WHERE r.rid=? ORDER BY r.created DESC LIMIT 8', r.id), rating: { avg: avg.a, n: avg.n },
     })
   })
+  /** Recipes are kept by size. A size that got a new name keeps its recipe, and one that is gone loses it. */
+  const keepRecipe = async (rid: string, did: string, was: string[], now: string[]) => {
+    const a = was.length ? was : [''], b = now.length ? now : ['']; if (a.join('/') === b.join('/')) return
+    const to = (s: string) => b.includes(s) ? s : a.length === b.length ? b[a.indexOf(s)] : undefined, old = await db.all('SELECT * FROM recipes WHERE dish=?', did)
+    const costs = JSON.parse((await db.get('SELECT costs FROM dishes WHERE id=?', did))!.costs ?? '{}') as Record<string, number>
+    await db.tx(async () => {
+      await db.batch([['DELETE FROM recipes WHERE dish=?', did], ...old.flatMap((x): [string, ...any[]][] => { const s = to(x.size); return s === undefined ? [] : [['INSERT INTO recipes(rid,dish,size,sid,qty) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING', rid, did, s, x.sid, x.qty]] }),
+        ['UPDATE dishes SET costs=? WHERE id=?', JSON.stringify(Object.fromEntries(Object.entries(costs).flatMap(([s, n]) => { const x = to(s); return x === undefined ? [] : [[x, n]] }))), did]])
+      await checkDishes(ctx, rid)
+    })
+  }
   st.post('/dish', boss, async c => {
     const { id: did, categoryId, ...data } = await body(c, dishSchema), rid = c.get('rid')
     if (!await db.get('SELECT 1 FROM categories WHERE id=? AND rid=?', categoryId, rid)) throw new Fail(404, 'Choose a menu section.')
@@ -230,6 +255,7 @@ export function staffRoutes(app: Hono<Env>, { ctx, userOf, stream }: Kit) {
       // A translation only stays while the words it translates are unchanged.
       const was = await S.dishOf(ctx, rid, did), tr = Object.fromEntries(Object.entries(was.tr ?? {}).map(([l, t]) => [l, { name: was.name === data.name ? t.name : undefined, description: was.description === data.description ? t.description : undefined }]))
       await db.run('UPDATE dishes SET data=?,cid=? WHERE id=? AND rid=?', JSON.stringify({ ...data, tr }), categoryId, did, rid)
+      await keepRecipe(rid, did, was.sizes.map(s => s.name), data.sizes.map(s => s.name))
     }
     else await db.run('INSERT INTO dishes(id,rid,cid,data,sort) VALUES(?,?,?,?,(SELECT COALESCE(MAX(sort),0)+1 FROM dishes WHERE cid=?))', id(), rid, categoryId, JSON.stringify(data), categoryId)
     return await done(c, null, 'menu')
@@ -265,9 +291,9 @@ export function staffRoutes(app: Hono<Env>, { ctx, userOf, stream }: Kit) {
   })
   st.get('/site', boss, async c => c.json(siteOf(await S.restaurantRow(ctx, c.get('rid')))))
   st.post('/site', boss, noDemo, async c => { const b = await body(c, siteSchema); await db.run('UPDATE restaurants SET site=? WHERE id=?', JSON.stringify(b), c.get('rid')); return c.json(b) })
-  st.get('/team', owner, async c => c.json(await db.all('SELECT id,name,email,role FROM users WHERE rid=? ORDER BY seq', c.get('rid'))))
+  st.get('/team', owner, async c => c.json(await db.all(`SELECT id,name,email,role FROM users WHERE ${TEAM} ORDER BY seq`, c.get('rid'), c.get('rid'))))
   st.post('/team', owner, noDemo, async c => {
-    const b = await body(c, z.object({ name: str(60, 1), email, password, role: z.enum(['manager', 'waiter', 'kitchen']) }))
+    const b = await body(c, z.object({ name: str(60, 1), email, password, role: z.enum(['manager', 'waiter', 'kitchen', 'driver']) }))
     if (Number((await db.get('SELECT COUNT(*) n FROM users WHERE rid=?', c.get('rid')))!.n) >= MOST.staff) throw new Fail(400, `You can have up to ${MOST.staff} logins.`)
     if (await db.get('SELECT 1 FROM users WHERE email=?', b.email)) throw new Fail(409, 'That email already has a login.')
     const uid = id()
@@ -287,7 +313,8 @@ export function staffRoutes(app: Hono<Env>, { ctx, userOf, stream }: Kit) {
     const f = `${token()}.${ext}`; await db.run('INSERT INTO files(name,data,created) VALUES(?,?,?)', f, buf, Date.now())
     return c.json({ url: '/uploads/' + f })
   })
-  ownerRoutes(st, { ctx, boss, active, floor, done })
+  const tools = { ctx, boss, owner, active, floor, cooks, carry, noDemo, done } as Tools
+  for (const add of [ownerRoutes, cardRoutes, stockRoutes, peopleRoutes, menuPhotoRoutes, branchRoutes, ownBilling]) add(st, tools)
   app.route('/api/staff', st)
   app.get('/uploads/:f', async c => {
     const f = c.req.param('f'), x = /^[\w-]+\.(jpg|png|webp)$/.test(f) ? await db.get('SELECT data FROM files WHERE name=?', f) : undefined; if (!x) throw new Fail(404, 'Photo not found.')

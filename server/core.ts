@@ -1,6 +1,7 @@
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import type { Db, Row } from './db.ts'
 import type { Post } from './mail.ts'
+import type { Reader } from './menu-photo.ts'
 import { LANG_CODES, type Restaurant, type Settings } from '../shared/types.ts'
 export type { Db, Row }
 
@@ -101,7 +102,8 @@ export const DEFAULT_SETTINGS: Settings = {
   taxPct: 0, servicePct: 0, open: '12:00', close: '23:00', tz: 'UTC', wifiName: '', wifiPass: '', autoAccept: false,
   stations: ['Kitchen', 'Drinks'], rewardThreshold: 200, rewardDishId: null, bookingMinutes: 90, address: '', phone: '',
   closedDays: [], closedDates: [], queueOn: true, happy: { on: false, name: 'Happy hour', from: '16:00', to: '18:00', days: [0, 1, 2, 3, 4, 5, 6], pct: 20, categories: [] },
-  takeawayOn: false, takeawayLead: 20, langs: LANG_CODES, rewardMode: 'points', rewardVisits: 9, alerts: true, alertEmail: '',
+  takeawayOn: false, takeawayLead: 20, langs: LANG_CODES, rewardMode: 'points', rewardVisits: 9, alerts: true, alertEmail: '', summary: true,
+  deliveryOn: false, deliveryDrive: 20, areas: [], tips: 'shared', birthdayOn: false, birthdayPct: 20, google: '',
 }
 export const toRestaurant = (r: Row): Restaurant => ({
   id: r.id, slug: r.slug, name: r.name, tagline: r.tagline, color: r.color, currency: r.currency, logo: r.logo,
@@ -117,6 +119,8 @@ export interface Ctx {
   db: Db; live: Live; limit: Limiter; demo: boolean; secure: boolean; trustProxy: boolean
   /** Sends emails. Null until a mailbox is set up, and then everything else works without them. */
   post: Post | null
+  /** Reads a photo of a paper menu. Null until there is a key for Claude. */
+  read: Reader | null
   /** The address links in emails start with, such as https://example.com. */
   site: string
   /** Keeps the server awake for work that goes on after the answer. */

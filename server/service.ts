@@ -3,7 +3,9 @@ import { DINER_COLORS } from '../shared/types.ts'
 import type { FloorPlan } from '../shared/floor.ts'
 import { computeBill } from '../shared/money.ts'
 import { happyAt, offer } from '../shared/hours.ts'
+import { birthdayNear } from '../shared/time.ts'
 import { queueOf } from './queue.ts'
+import { returnStock, takeStock } from './stock.ts'
 import { blockedReason, Fail, id, sha, token, toRestaurant, type Ctx, type Row } from './core.ts'
 import type { Stmt } from './db.ts'
 
@@ -47,13 +49,15 @@ export async function loadVisits(c: Ctx, r: Restaurant, rows: Row[]): Promise<Vi
   if (!rows.length) return []
   const ids = rows.map(v => v.id), q = marks(ids.length)
   const [diners, orders, items, pays, away] = await Promise.all([
-    c.db.all(`SELECT d.*, (SELECT COALESCE(SUM(ok),0) FROM quiz WHERE did=d.id) score, (SELECT COUNT(*) FROM quiz WHERE did=d.id) answered FROM diners d WHERE vid IN (${q}) ORDER BY created,seq`, ...ids),
+    c.db.all(`SELECT d.*, (SELECT COALESCE(SUM(ok),0) FROM quiz WHERE did=d.id) score, (SELECT COUNT(*) FROM quiz WHERE did=d.id) answered, m.birthday, m.treated FROM diners d LEFT JOIN members m ON m.rid=? AND m.phone=d.phone WHERE d.vid IN (${q}) ORDER BY d.created,d.seq`, r.id, ...ids),
     c.db.all(`SELECT * FROM orders WHERE vid IN (${q}) ORDER BY created`, ...ids),
     c.db.all(`SELECT i.* FROM items i JOIN orders o ON o.id=i.oid WHERE o.vid IN (${q}) ORDER BY i.seq`, ...ids),
     c.db.all(`SELECT * FROM payments WHERE vid IN (${q}) AND status!='cancelled' ORDER BY created`, ...ids),
-    c.db.all(`SELECT * FROM takeaway WHERE vid IN (${q})`, ...ids),
+    c.db.all(`SELECT t.*, u.name driver_name FROM takeaway t LEFT JOIN users u ON u.id=t.driver WHERE t.vid IN (${q})`, ...ids),
   ])
+  const now = Date.now()
   return rows.map(v => {
+    const treat = v.closed ? undefined : diners.find(d => d.vid === v.id && canTreat(r, d, now))
     const t = away.find(x => x.vid === v.id)
     const tableIds: string[] = JSON.parse(v.tids)
     const os: Order[] = orders.filter(o => o.vid === v.id).map(o => ({
@@ -64,11 +68,14 @@ export async function loadVisits(c: Ctx, r: Restaurant, rows: Row[]): Promise<Vi
     return {
       id: v.id, tableIds, guests: v.guests, openedAt: v.opened, discountPct: v.discount,
       diners: diners.filter(d => d.vid === v.id).map((d): Diner => ({ id: d.id, name: d.name, color: d.color, score: d.score, answered: d.answered })),
-      orders: os, payments, takeaway: t ? { code: t.code, name: t.name, phone: t.phone, pickupAt: t.pickup, asap: !!t.asap } : null,
-      bill: computeBill(os.filter(o => o.status === 'accepted').flatMap(o => o.items), payments, { ...r.settings, servicePct: t ? 0 : r.settings.servicePct, discountPct: v.discount }),
+      orders: os, payments, takeaway: t ? { code: t.code, name: t.name, phone: t.phone, pickupAt: t.pickup, asap: !!t.asap, delivery: t.delivery ? { address: t.address, area: t.area, fee: t.fee, driverId: t.driver, driverName: t.driver_name, goneAt: t.gone } : null } : null,
+      birthday: treat ? { dinerId: treat.id, name: treat.name } : null,
+      bill: computeBill(os.filter(o => o.status === 'accepted').flatMap(o => o.items), payments, { ...r.settings, servicePct: t ? 0 : r.settings.servicePct, discountPct: v.discount, fee: t?.fee }),
     }
   })
 }
+/** Whether this member's birthday discount can be used now. It counts once a year. */
+export const canTreat = (r: Restaurant, m: Row, now: number) => r.settings.birthdayOn && !!m.birthday && (!m.treated || m.treated < now - 300 * 86400e3) && birthdayNear(m.birthday, now, r.settings.tz)
 export const openVisits = async (c: Ctx, rid: string) => c.db.all('SELECT * FROM visits WHERE rid=? AND closed IS NULL ORDER BY opened', rid)
 export const hasTable = (v: Row, tid: string) => (JSON.parse(v.tids) as string[]).includes(tid)
 export const visitAt = async (c: Ctx, rid: string, tid: string) => (await openVisits(c, rid)).find(v => hasTable(v, tid))
@@ -109,8 +116,10 @@ function dealPrice(r: Restaurant, menu: Menu, dish: Dish, size: string | null) {
   return Math.min(nowPrice(r, dish, size), ...offers)
 }
 
+/** `out` says that a dish sold out because its ingredients ran low. */
+export interface Placed { oid: string; out: boolean }
 export interface NewItem { dishId: string; size: string | null; qty: number; note: string; dinerId: string | null; price?: number; reward?: boolean }
-export async function placeOrder(c: Ctx, r: Restaurant, vid: string, list: NewItem[], accept: boolean) {
+export async function placeOrder(c: Ctx, r: Restaurant, vid: string, list: NewItem[], accept: boolean): Promise<Placed> {
   if (!list.length) throw new Fail(400, 'Add a dish first.')
   return await c.db.tx(async () => {
     const now = Date.now(), oid = id()
@@ -128,10 +137,10 @@ export async function placeOrder(c: Ctx, r: Restaurant, vid: string, list: NewIt
         return ['INSERT INTO items(id,oid,dish,name,size,price,qty,note,station,status,did,reward) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', id(), oid, d.id, d.name, l.size, l.price ?? nowPrice(r, d, l.size), l.qty, l.note, d.station, accept ? 'cooking' : 'new', l.dinerId, l.reward ? 1 : 0]
       }),
     ])
-    return oid
+    return { oid, out: accept && await takeStock(c, r.id, oid) }
   })
 }
-export async function acceptOrder(c: Ctx, r: Restaurant, oid: string) {
+export async function acceptOrder(c: Ctx, r: Restaurant, oid: string): Promise<{ vid: string; out: boolean }> {
   return await c.db.tx(async () => {
     const now = Date.now()
     const o = await c.db.get("SELECT * FROM orders WHERE id=? AND rid=?", oid, r.id)
@@ -139,11 +148,19 @@ export async function acceptOrder(c: Ctx, r: Restaurant, oid: string) {
     if (o.status !== 'placed') throw new Fail(409, 'Someone already handled this order.')
     const prep = (await c.db.all('SELECT d.data FROM items i JOIN dishes d ON d.id=i.dish WHERE i.oid=?', oid)).map(d => JSON.parse(d.data).prepMin as number)
     // A takeaway for later counts as started when the kitchen has to begin, so it is hot at the collection time.
-    const ms = Math.max(5, ...prep) * 60000, pickup = Number((await c.db.get('SELECT pickup FROM takeaway WHERE vid=? AND asap=0', o.vid))?.pickup ?? 0), start = Math.max(now, pickup - ms)
+    const ms = Math.max(5, ...prep) * 60000, later = await c.db.get('SELECT pickup,delivery FROM takeaway WHERE vid=? AND asap=0', o.vid)
+    // Food for a delivery has to leave earlier than it arrives.
+    const pickup = later ? later.pickup - (later.delivery ? r.settings.deliveryDrive * 60000 : 0) : 0, start = Math.max(now, pickup - ms)
     await c.db.run("UPDATE orders SET status='accepted',accepted=?,due=? WHERE id=?", start, start + ms, oid)
     await c.db.run("UPDATE items SET status='cooking' WHERE oid=? AND status='new'", oid)
-    return o.vid as string
+    return { vid: o.vid, out: await takeStock(c, r.id, oid) }
   })
+}
+/** Takes one dish off an order. Ingredients come back only when it was not cooked yet. */
+export async function cancelItem(c: Ctx, r: Restaurant, i: Row) {
+  await refundReward(c, r, 'id', i.id)
+  await c.db.run("UPDATE items SET status='cancelled',ready=NULL,served=NULL WHERE id=?", i.id)
+  return i.status === 'cooking' && await returnStock(c, r.id, i.id)
 }
 export async function refundReward(c: Ctx, r: Restaurant, where: string, key: string) {
   for (const i of await c.db.all(`SELECT d.phone FROM items i JOIN diners d ON d.id=i.did WHERE i.${where}=? AND i.reward=1 AND i.status!='cancelled'`, key))

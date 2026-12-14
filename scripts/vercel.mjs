@@ -1,6 +1,7 @@
 // Lays the finished app out the way Vercel expects it (Build Output API, version 3). Run after `vite build`.
 import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { build } from 'vite'
+import { HOME } from '../shared/config.ts'
 
 const out = '.vercel/output', fn = `${out}/functions/server.func`
 rmSync(out, { recursive: true, force: true })
@@ -13,7 +14,7 @@ await build({
 cpSync('dist/index.html', `${fn}/index.html`)
 writeFileSync(`${fn}/package.json`, '{"type":"module"}')
 // Seoul, next to the Supabase database. If the database moves, change this too: every page asks it several questions.
-writeFileSync(`${fn}/.vc-config.json`, JSON.stringify({ runtime: 'nodejs22.x', handler: 'index.mjs', launcherType: 'Nodejs', shouldAddHelpers: false, supportsResponseStreaming: true, maxDuration: 30, regions: ['icn1'] }))
+writeFileSync(`${fn}/.vc-config.json`, JSON.stringify({ runtime: 'nodejs22.x', handler: 'index.mjs', launcherType: 'Nodejs', shouldAddHelpers: false, supportsResponseStreaming: true, maxDuration: 60, regions: ['icn1'] }))
 const safe = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'SAMEORIGIN', 'Referrer-Policy': 'same-origin' }
 writeFileSync(`${out}/config.json`, JSON.stringify({
   version: 3,
@@ -24,6 +25,8 @@ writeFileSync(`${out}/config.json`, JSON.stringify({
     { src: '/assets/(.*)', headers: { 'Cache-Control': 'public, max-age=31536000, immutable' }, continue: true },
     // Restaurant pages go through the server, which puts each restaurant's own name and photo in the page for search engines.
     { src: '/(api|uploads|r)/(.*)', dest: '/server' },
+    // So does the front page of a restaurant that has its own web address.
+    { src: '/', dest: '/server', missing: [{ type: 'host', value: new URL(HOME).hostname }] },
     { handle: 'filesystem' },
     { src: '/assets/(.*)', status: 404, headers: { 'Cache-Control': 'no-store' } },
     { src: '/[^.]*', dest: '/index.html' },

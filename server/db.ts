@@ -47,7 +47,7 @@ export function makeDb(d: Driver): Db {
 
 /** The tables of the first version. Step 2 uses this list, so it never changes. */
 const FIRST = 'restaurants users sessions tables categories dishes visits diners cart orders items calls payments reviews bookings queue members takeaway quiz enquiries files changes limits'.split(' ')
-export const TABLES = [...FIRST, 'resets', 'mails']
+export const TABLES = [...FIRST, 'resets', 'mails', 'owners', 'stock', 'recipes', 'moves', 'shifts', 'clock', 'cards', 'invoices', 'options']
 /** Each step runs once per database. Never change a step that is already online: add a new one. */
 export const STEPS = [`
 CREATE TABLE restaurants(id TEXT PRIMARY KEY, slug TEXT UNIQUE NOT NULL, name TEXT NOT NULL, tagline TEXT NOT NULL DEFAULT '', color TEXT NOT NULL, currency TEXT NOT NULL, logo TEXT, status TEXT NOT NULL, trial_ends BIGINT NOT NULL, settings TEXT NOT NULL, floor TEXT NOT NULL, hall_photo TEXT, demo BIGINT NOT NULL DEFAULT 0, created BIGINT NOT NULL, site TEXT);
@@ -108,6 +108,55 @@ CREATE INDEX m1 ON mails(created);
 CREATE INDEX m2 ON mails(rid);
 ALTER TABLE resets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE mails ENABLE ROW LEVEL SECURITY
+`,
+// Stock and profit, staff hours, branches, web addresses, delivery, gift cards, birthdays and monthly invoices.
+// Amounts of stock are kept in thousandths of a unit, so grams and millilitres are whole numbers.
+`
+ALTER TABLE restaurants ADD COLUMN domain TEXT UNIQUE;
+ALTER TABLE restaurants ADD COLUMN domain_seen BIGINT;
+ALTER TABLE restaurants ADD COLUMN setup TEXT;
+ALTER TABLE restaurants ADD COLUMN price BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE restaurants ADD COLUMN price_cur TEXT;
+ALTER TABLE restaurants ADD COLUMN bill_next BIGINT;
+ALTER TABLE sessions ADD COLUMN rid TEXT REFERENCES restaurants(id) ON DELETE SET NULL;
+CREATE TABLE owners(uid TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, rid TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE, PRIMARY KEY(uid,rid));
+CREATE INDEX ow1 ON owners(rid);
+CREATE INDEX s2 ON sessions(rid);
+ALTER TABLE dishes ADD COLUMN auto_out BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE dishes ADD COLUMN costs TEXT;
+CREATE TABLE stock(seq BIGINT GENERATED ALWAYS AS IDENTITY, id TEXT PRIMARY KEY, rid TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE, name TEXT NOT NULL, unit TEXT NOT NULL, have BIGINT NOT NULL DEFAULT 0, low BIGINT NOT NULL DEFAULT 0, cost BIGINT NOT NULL DEFAULT 0, warned BIGINT);
+CREATE INDEX st1 ON stock(rid);
+CREATE TABLE recipes(rid TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE, dish TEXT NOT NULL REFERENCES dishes(id) ON DELETE CASCADE, size TEXT NOT NULL DEFAULT '', sid TEXT NOT NULL REFERENCES stock(id) ON DELETE CASCADE, qty BIGINT NOT NULL, PRIMARY KEY(dish,size,sid));
+CREATE INDEX rc1 ON recipes(rid);
+CREATE INDEX rc2 ON recipes(sid);
+CREATE TABLE moves(seq BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, rid TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE, sid TEXT NOT NULL REFERENCES stock(id) ON DELETE CASCADE, kind TEXT NOT NULL, qty BIGINT NOT NULL, item TEXT, who TEXT, at BIGINT NOT NULL);
+CREATE INDEX mo1 ON moves(sid,at);
+CREATE INDEX mo2 ON moves(item);
+CREATE INDEX mo3 ON moves(rid);
+CREATE TABLE shifts(id TEXT PRIMARY KEY, rid TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE, uid TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, day TEXT NOT NULL, starts TEXT NOT NULL, ends TEXT NOT NULL, note TEXT NOT NULL DEFAULT '');
+CREATE INDEX sh1 ON shifts(rid,day);
+CREATE INDEX sh2 ON shifts(uid);
+CREATE TABLE clock(id TEXT PRIMARY KEY, rid TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE, uid TEXT NOT NULL, name TEXT NOT NULL, started BIGINT NOT NULL, ended BIGINT);
+CREATE INDEX cl1 ON clock(rid,started);
+CREATE UNIQUE INDEX cl2 ON clock(rid,uid) WHERE ended IS NULL;
+ALTER TABLE payments ADD COLUMN uid TEXT;
+ALTER TABLE payments ADD COLUMN card TEXT;
+CREATE TABLE cards(seq BIGINT GENERATED ALWAYS AS IDENTITY, id TEXT PRIMARY KEY, rid TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE, code TEXT UNIQUE NOT NULL, amount BIGINT NOT NULL, rest BIGINT NOT NULL, name TEXT NOT NULL DEFAULT '', message TEXT NOT NULL DEFAULT '', method TEXT NOT NULL, created BIGINT NOT NULL, expires BIGINT, stopped BIGINT);
+CREATE INDEX gc1 ON cards(rid);
+ALTER TABLE members ADD COLUMN email TEXT;
+ALTER TABLE members ADD COLUMN birthday TEXT;
+ALTER TABLE members ADD COLUMN treated BIGINT;
+ALTER TABLE members ADD COLUMN stop TEXT UNIQUE;
+ALTER TABLE takeaway ADD COLUMN delivery BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE takeaway ADD COLUMN address TEXT;
+ALTER TABLE takeaway ADD COLUMN area TEXT;
+ALTER TABLE takeaway ADD COLUMN fee BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE takeaway ADD COLUMN driver TEXT;
+ALTER TABLE takeaway ADD COLUMN gone BIGINT;
+CREATE TABLE invoices(seq BIGINT GENERATED ALWAYS AS IDENTITY, id TEXT PRIMARY KEY, rid TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE, number BIGINT UNIQUE NOT NULL, amount BIGINT NOT NULL, currency TEXT NOT NULL, starts BIGINT NOT NULL, ends BIGINT NOT NULL, due BIGINT NOT NULL, created BIGINT NOT NULL, said BIGINT, ref TEXT NOT NULL DEFAULT '', paid BIGINT);
+CREATE INDEX in1 ON invoices(rid);
+CREATE TABLE options(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+${['owners', 'stock', 'recipes', 'moves', 'shifts', 'clock', 'cards', 'invoices', 'options'].map(t => `ALTER TABLE ${t} ENABLE ROW LEVEL SECURITY`).join(';\n')}
 `,
 ]
 /** Creates whatever is missing. Safe to run on every start, and by several servers at once. */

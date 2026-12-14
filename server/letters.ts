@@ -5,6 +5,7 @@ import type { Order, Restaurant, Role, Visit } from '../shared/types.ts'
 import { sha, token, type Ctx, type Row } from './core.ts'
 import type { Draft } from './mail.ts'
 import { siteOf } from './site.ts'
+import type { DayNumbers } from './summary.ts'
 
 // ---- how every email looks
 interface Body {
@@ -75,7 +76,8 @@ async function alert(ctx: Ctx, r: Restaurant, subject: string, b: Omit<Body, 'fo
   const to = r.settings.alertEmail || (await ownerOf(ctx, r.id))?.email
   return to ? { to, subject, rid: r.id, ...draw(lookOf(ctx, r), { ...b, foot: 'You can turn these alerts off, or send them to another address, under Settings.' }), ...x } : null
 }
-const ownerOf = (ctx: Ctx, rid: string) => ctx.db.get("SELECT * FROM users WHERE rid=? AND role='owner'", rid)
+/** An owner can have more restaurants than the one they signed up with. */
+const ownerOf = (ctx: Ctx, rid: string) => ctx.db.get("SELECT * FROM users WHERE role='owner' AND (rid=? OR id IN(SELECT uid FROM owners WHERE rid=?)) ORDER BY seq LIMIT 1", rid, rid)
 const admins = (ctx: Ctx) => ctx.db.all("SELECT email FROM users WHERE role='platform'")
 
 /** A link that lets somebody choose a password, once. Only its fingerprint is stored. The part after # never reaches a server log. */
@@ -123,7 +125,7 @@ export async function trialNews(ctx: Ctx, list: Row[]): Promise<Draft[]> {
   return (await admins(ctx)).flatMap(a => list.map(r => ours(a.email, `Trial ending: ${r.name}`, { title: `${r.name} is on its last days`, say: [`The free trial ends on ${until(r)}. This is a good moment to call and agree a price.`], facts: [['Owner', r.owner_name], ['Phone', JSON.parse(r.settings).phone || 'Not given'], ['Email', r.owner]], button: ['Open your admin', ctx.site + '/admin'], foot: `Sent by your own ${BRAND} admin.` }, { rid: r.id, reply: r.owner, key: `ending:${r.id}:${r.trial_ends}:${a.email}` })))
 }
 
-const JOB: Record<Role, string> = { owner: 'the owner', manager: 'a manager', waiter: 'a waiter', kitchen: 'the kitchen', platform: 'the admin' }
+const JOB: Record<Role, string> = { owner: 'the owner', manager: 'a manager', waiter: 'a waiter', kitchen: 'the kitchen', driver: 'a driver', platform: 'the admin' }
 export async function joinedTeam(ctx: Ctx, r: Restaurant, uid: string): Promise<Draft> {
   const u = (await ctx.db.get('SELECT * FROM users WHERE id=?', uid))!
   return ours(u.email, `Your login for ${r.name}`, { title: `You can sign in to ${r.name}`, say: [hi(u.name), `${r.name} uses ${BRAND} to run its tables and orders. You have a login as ${JOB[u.role as Role]}.`], facts: [['You sign in with', u.email]], button: ['Choose your password', await passwordLink(ctx, u.id, 7 * DAY)], after: ['The button works once, for 7 days. You can also use the password your manager gave you.'], foot: 'If you do not work there, you can ignore this email.' }, { rid: r.id, guest: true })
@@ -170,39 +172,77 @@ export const tableReady = (ctx: Ctx, row: Row, r: Restaurant, q: Row) => toGuest
 // ---- takeaway and receipts
 const dishes = (r: Restaurant, orders: Order[]): [string, string][] => orders.flatMap(o => o.items).filter(i => i.status !== 'cancelled').map(i => [`${i.qty} × ${i.name}${i.size ? `, ${i.size}` : ''}`, i.price ? money(i.price * i.qty, r.currency) : 'Free'])
 function sums(r: Restaurant, v: Visit): [string, string][] {
-  const b = v.bill, $ = (x: number) => money(x, r.currency), all: [string, number][] = [['Discount', -b.discount], ['Service', b.service], ['Tax', b.tax]], extra = all.filter(([, x]) => x).map(([k, x]) => [k, $(x)] as [string, string])
+  const b = v.bill, $ = (x: number) => money(x, r.currency), all: [string, number][] = [['Discount', -b.discount], ['Service', b.service], ['Tax', b.tax], ['Delivery', b.fee]], extra = all.filter(([, x]) => x).map(([k, x]) => [k, $(x)] as [string, string])
   return [...extra.length ? [['Subtotal', $(b.subtotal)] as [string, string], ...extra] : [], ['Total', $(b.total)]]
 }
+const payHow = (t: Row) => t.delivery ? 'You pay the driver at your door.' : 'You pay at the restaurant when you collect.'
+const where = (t: Row): [string, string][] => t.delivery ? [['Deliver to', `${t.address}, ${t.area}`]] : []
 /** What a takeaway will cost. Before staff accept it, nothing is on the bill yet. */
 function expected(r: Restaurant, v: Visit): [string, string][] {
   if (v.orders[0].status !== 'placed') return sums(r, v)
-  const sum = v.orders[0].items.reduce((x, i) => x + i.price * i.qty, 0), tax = Math.round(sum * r.settings.taxPct / 100)
-  return [...tax ? [['Tax', money(tax, r.currency)] as [string, string]] : [], ['Total', money(sum + tax, r.currency)]]
+  const sum = v.orders[0].items.reduce((x, i) => x + i.price * i.qty, 0), tax = Math.round(sum * r.settings.taxPct / 100), fee = v.takeaway?.delivery?.fee ?? 0
+  return [...tax ? [['Tax', money(tax, r.currency)] as [string, string]] : [], ...fee ? [['Delivery', money(fee, r.currency)] as [string, string]] : [], ['Total', money(sum + tax + fee, r.currency)]]
 }
-const pickup = (r: Restaurant, t: Row) => ({ top: 'Collect', main: timeIn(t.pickup, r.settings.tz), under: longDay(t.pickup, r.settings.tz) })
+const pickup = (r: Restaurant, t: Row) => ({ top: t.delivery ? 'Arrives around' : 'Collect', main: timeIn(t.pickup, r.settings.tz), under: longDay(t.pickup, r.settings.tz) })
 const follow = (ctx: Ctx, t: Row): [string, string] => ['Follow your order', `${ctx.site}/pickup/${t.code}`]
 /** `t` is a row of the takeaway table and `v` its visit. */
 export async function takeawaySent(ctx: Ctx, row: Row, r: Restaurant, t: Row, v: Visit): Promise<(Draft | null)[]> {
   const o = v.orders[0], lines = dishes(r, v.orders), notes = o.items.filter(i => i.note).map(i => [`Note for ${i.name}`, i.note] as [string, string])
   return [
-    toGuest(ctx, row, r, t.email, `We sent your order to ${r.name}`, { title: 'We sent your order', say: [hi(t.name), `${r.name} will confirm it in a moment. We will email you then.`], facts: [['Order number', String(o.number)]], lines, sums: expected(r, v), button: follow(ctx, t), after: ['You pay at the restaurant when you collect.'] }),
-    await alert(ctx, r, `New takeaway order ${o.number}`, { title: `New takeaway order ${o.number}`, say: ['The guest is waiting for you to accept it.'], big: t.asap ? { ...pickup(r, t), top: 'As soon as possible' } : pickup(r, t), facts: [['Name', t.name], ['Phone', t.phone], ...notes], lines, sums: expected(r, v), button: ['Accept or decline', ctx.site + '/app/takeaway'] }, { until: Date.now() + 2 * 3600e3 }),
+    toGuest(ctx, row, r, t.email, `We sent your order to ${r.name}`, { title: 'We sent your order', say: [hi(t.name), `${r.name} will confirm it in a moment. We will email you then.`], facts: [['Order number', String(o.number)], ...where(t)], lines, sums: expected(r, v), button: follow(ctx, t), after: [payHow(t)] }),
+    await alert(ctx, r, `New ${t.delivery ? 'delivery' : 'takeaway'} order ${o.number}`, { title: `New ${t.delivery ? 'delivery' : 'takeaway'} order ${o.number}`, say: ['The guest is waiting for you to accept it.'], big: t.asap ? { ...pickup(r, t), top: 'As soon as possible' } : pickup(r, t), facts: [['Name', t.name], ['Phone', t.phone], ...where(t), ...notes], lines, sums: expected(r, v), button: ['Accept or decline', ctx.site + '/app/takeaway'] }, { until: Date.now() + 2 * 3600e3 }),
   ]
 }
 export function takeawayAnswered(ctx: Ctx, row: Row, r: Restaurant, t: Row, v: Visit, yes: boolean): Draft | null {
-  const o = v.orders[0], at = { ...t, pickup: t.asap && o.dueAt ? o.dueAt : t.pickup }
+  const o = v.orders[0], at = { ...t, pickup: t.asap && o.dueAt ? o.dueAt + (t.delivery ? r.settings.deliveryDrive * 60e3 : 0) : t.pickup }
   return yes
-    ? toGuest(ctx, row, r, t.email, `${r.name} confirmed your order ${o.number}`, { title: 'Your order is confirmed', say: [hi(t.name), `Show order number ${o.number} at the counter.`], big: pickup(r, at), lines: dishes(r, v.orders), sums: sums(r, v), button: follow(ctx, t), after: ['You pay at the restaurant when you collect.'] }, { key: 'yes:' + v.id })
+    ? toGuest(ctx, row, r, t.email, `${r.name} confirmed your order ${o.number}`, { title: 'Your order is confirmed', say: [hi(t.name), t.delivery ? `${r.name} is cooking order ${o.number} and will bring it to you.` : `Show order number ${o.number} at the counter.`], big: pickup(r, at), facts: where(t), lines: dishes(r, v.orders), sums: sums(r, v), button: follow(ctx, t), after: [payHow(t)] }, { key: 'yes:' + v.id })
     : toGuest(ctx, row, r, t.email, `${r.name} could not take your order`, { title: 'The restaurant could not take this order', say: [hi(t.name), `We are sorry. Order ${o.number} was declined, and you have not paid anything.`], button: ['Order again', `${ctx.site}/order/${r.slug}`] })
 }
-export const takeawayReady = (ctx: Ctx, row: Row, r: Restaurant, t: Row, v: Visit) => toGuest(ctx, row, r, t.email, `Your order at ${r.name} is ready`, { title: 'Your order is ready', say: [hi(t.name), `It is packed and waiting at ${r.name}.`], big: { top: 'Show this number', main: String(v.orders[0].number), under: 'at the counter' }, button: follow(ctx, t) }, { key: 'ready:' + v.id, until: Date.now() + 2 * 3600e3 })
+export const takeawayReady = (ctx: Ctx, row: Row, r: Restaurant, t: Row, v: Visit) => t.delivery ? null : toGuest(ctx, row, r, t.email, `Your order at ${r.name} is ready`, { title: 'Your order is ready', say: [hi(t.name), `It is packed and waiting at ${r.name}.`], big: { top: 'Show this number', main: String(v.orders[0].number), under: 'at the counter' }, button: follow(ctx, t) }, { key: 'ready:' + v.id, until: Date.now() + 2 * 3600e3 })
+export const onTheWay = (ctx: Ctx, row: Row, r: Restaurant, t: Row, v: Visit) => toGuest(ctx, row, r, t.email, `Your order from ${r.name} is on its way`, { title: 'Your order is on its way', say: [hi(t.name), `Order ${v.orders[0].number} has left ${r.name}.`], facts: where(t), button: follow(ctx, t), after: v.bill.remaining ? [`Please have ${money(v.bill.remaining, r.currency)} ready for the driver.`] : [] }, { key: 'gone:' + v.id, until: Date.now() + 2 * 3600e3 })
 export const takeawayCancelled = (ctx: Ctx, r: Restaurant, t: Row, v: Visit) => alert(ctx, r, `Cancelled: takeaway order ${v.orders[0].number}`, { title: `Order ${v.orders[0].number} was cancelled`, say: [`${t.name} cancelled before you accepted it. You do not need to do anything.`] })
 export function receipt(ctx: Ctx, row: Row, r: Restaurant, v: Visit, to: string | null, table: string, x: Partial<Draft> = {}): Draft | null {
   const b = v.bill, tz = r.settings.tz, $ = (a: number) => money(a, r.currency), left = b.total - b.paid
   return toGuest(ctx, row, r, to, `Your receipt from ${r.name}`, {
-    title: left > 0 ? 'Your bill so far' : 'Thank you for coming', say: [left > 0 ? `${$(left)} is still to pay.` : `Here is your receipt from ${r.name}.`], facts: [['Date', `${longDay(v.openedAt, tz)}, ${timeIn(v.openedAt, tz)}`], [table ? 'Table' : 'Takeaway', table || `Order ${v.orders[0]?.number}`]], lines: dishes(r, v.orders.filter(o => o.status === 'accepted')), sums: sums(r, v),
+    title: left > 0 ? 'Your bill so far' : 'Thank you for coming', say: [left > 0 ? `${$(left)} is still to pay.` : `Here is your receipt from ${r.name}.`], facts: [['Date', `${longDay(v.openedAt, tz)}, ${timeIn(v.openedAt, tz)}`], [table ? 'Table' : v.takeaway?.delivery ? 'Delivery' : 'Takeaway', table || `Order ${v.orders[0]?.number}`]], lines: dishes(r, v.orders.filter(o => o.status === 'accepted')), sums: sums(r, v),
+    button: r.settings.google && left <= 0 ? ['Review us on Google', r.settings.google] : undefined,
     after: b.paid ? [`Paid: ${$(b.paid)}${b.tips ? `, plus a tip of ${$(b.tips)}` : ''}.`] : [],
   }, x)
 }
 export const badReview = (ctx: Ctx, r: Restaurant, did: string, b: { stars: number; text: string }, who: string, table: string) => alert(ctx, r, `A guest gave ${n(b.stars, 'star')}`, { title: `A guest gave ${n(b.stars, 'star')}`, say: [b.text || 'They did not write anything.'], facts: [['Guest', who], ['Table', table]], after: ['They may still be in the restaurant. A quick word now can turn the evening around.'] }, { key: 'review:' + did })
+
+// ---- stock, the day's numbers, gift cards and birthdays
+const UNIT: Record<string, string> = { kg: 'kg', l: 'litres', piece: 'pieces' }
+export const lowStock = (ctx: Ctx, r: Restaurant, list: Row[]) => { const t = list.length === 1 ? `${list[0].name} is running low` : `${list.length} ingredients are running low`; return alert(ctx, r, t, { title: t, say: [], facts: list.map(x => [x.name, `${Math.max(0, x.have) / 1000} ${UNIT[x.unit]} left`]), button: ['Open your stock', ctx.site + '/app/stock'] }) }
+const compare = (d: DayNumbers, r: Restaurant) => d.before ? `${money(Math.abs(d.sales - d.before), r.currency)} ${d.sales >= d.before ? 'more' : 'less'} than a week before` : 'in sales'
+export async function dayLetter(ctx: Ctx, r: Restaurant, d: DayNumbers, key: string): Promise<Draft | null> {
+  const to = r.settings.alertEmail || (await ownerOf(ctx, r.id))?.email, $ = (x: number) => money(x, r.currency), clock = (h: number) => `${String(h).padStart(2, '0')}:00`, day = longDay(Date.parse(d.day + 'T12:00Z'), 'UTC')
+  const some = (yes: unknown, k: string, v: () => string): [string, string][] => yes ? [[k, v()]] : []
+  return !to || r.demo ? null : { to, subject: `${r.name}, ${day}: ${$(d.sales)}`, rid: r.id, key, ...draw(lookOf(ctx, r), {
+    title: 'Your day in numbers', say: [], big: { top: day, main: $(d.sales), under: compare(d, r) },
+    facts: [['Guests', String(d.guests)], ['Payments', String(d.bills)], ...some(d.tips, 'Tips', () => $(d.tips)), ...some(d.busiest !== null, 'Busiest hour', () => `${clock(d.busiest!)} to ${clock((d.busiest! + 1) % 24)}`), ...some(d.rating, 'Average rating', () => `${d.rating!.toFixed(1)} of 5`), ...some(d.cards, 'Gift cards sold', () => $(d.cards)), ...some(d.stock.length, 'Running low', () => d.stock.join(', '))],
+    lines: d.best.map(x => [x.name, `${x.qty} sold`]), button: ['Open your overview', ctx.site + '/app'],
+    after: d.low.map(x => `${n(x.stars, 'star')} from ${x.name}: ${x.text || 'no comment'}`), foot: 'You can turn this email off under Settings.',
+  }) }
+}
+export const giftCard = (ctx: Ctx, row: Row, r: Restaurant, g: Row, to: string) => toGuest(ctx, row, r, to, `A gift card for ${r.name}`, { title: 'You have a gift card', say: [hi(g.name), ...g.message ? [g.message] : [], `Show this code at ${r.name}, or enter it on your phone when you pay.`], big: { top: money(g.amount, r.currency), main: `${g.code.slice(0, 5)}-${g.code.slice(5)}`, under: g.expires ? `Valid until ${longDay(g.expires, r.settings.tz)} ${new Date(g.expires).getUTCFullYear()}` : 'It never expires' }, after: ['You can use it in parts. Keep the code to yourself, because anyone who has it can spend it.'] }, { key: 'gift:' + g.id, until: Date.now() + 7 * DAY })
+export const birthdayLetter = (ctx: Ctx, row: Row, r: Restaurant, m: Row, key: string) => toGuest(ctx, row, r, m.email, `Happy birthday from ${r.name}`, { title: 'Happy birthday', say: [hi(m.name), `Come and celebrate with us at ${r.name}.`], big: { top: 'Your birthday offer', main: `${r.settings.birthdayPct}% off`, under: 'once, within three days of your birthday' }, button: ['Book a table', `${ctx.site}/book/${r.slug}`], after: ['Enter the same phone number at your table, and bring something that shows your date of birth.', `To get no more birthday emails: ${ctx.site}/stop/${m.stop}`] }, { key, until: Date.now() + 3 * DAY })
+
+// ---- web addresses and invoices
+export const domainAsked = async (ctx: Ctx, r: Row, domain: string) => (await admins(ctx)).map(a => ours(a.email, `${r.name} wants to use ${domain}`, { title: 'A restaurant wants its own web address', say: [`${r.name} wants guests to find them at ${domain}. Add it to this project in Vercel, under Settings, then Domains.`], button: ['Open your admin', ctx.site + '/admin'], foot: `Sent by your own ${BRAND} admin.` }, { rid: r.id }))
+interface Pay { how: string; link: string }
+const span = (i: Row) => `${longDay(i.starts, 'UTC')} to ${longDay(i.ends - DAY, 'UTC')}`
+const bill = (ctx: Ctx, r: Row, i: Row, pay: Pay) => ({ big: { top: `Invoice ${i.number}`, main: money(i.amount, i.currency), under: `Please pay by ${longDay(i.due, 'UTC')}` }, facts: [['Restaurant', r.name], ['Period', span(i)]] as [string, string][], button: (pay.link ? ['Pay now', pay.link] : ['See your invoices', ctx.site + '/app/billing']) as [string, string], after: [...pay.how ? pay.how.split(/\n+/) : ['Reply to this email and we will tell you how to pay.'], `After paying, press "I have paid" under Billing: ${ctx.site}/app/billing`] })
+export const invoice = (ctx: Ctx, i: Row, pay: Pay) => about(ctx, i.rid, (r, o) => ours(o.email, `Invoice ${i.number} for ${r.name}`, { title: 'Your monthly invoice', say: [hi(o.name)], ...bill(ctx, r, i, pay) }, { key: 'invoice:' + i.id, until: Date.now() + 3 * DAY }))
+export const invoiceSoon = (ctx: Ctx, i: Row, pay: Pay) => about(ctx, i.rid, (r, o) => ours(o.email, `Reminder: invoice ${i.number} is due soon`, { title: 'Your invoice is due soon', say: [hi(o.name), 'If you have paid already, thank you. Please let us know under Billing.'], ...bill(ctx, r, i, pay) }, { key: 'invoice-soon:' + i.id }))
+export const invoiceLate = (ctx: Ctx, i: Row, pay: Pay, round: number) => about(ctx, i.rid, (r, o) => { const t = round > 1 ? 'is still open' : 'is late'; return ours(o.email, `Invoice ${i.number} ${t}`, { title: `This invoice ${t}`, say: [hi(o.name), `We have not received your payment for ${r.name} yet.`, ...round > 1 ? ['Please pay it now, or reply to this email so we can find a solution together.'] : []], ...bill(ctx, r, i, pay) }, { key: `invoice-late:${round}:${i.id}` }) })
+export const invoicePaid = (ctx: Ctx, i: Row) => about(ctx, i.rid, (r, o) => ours(o.email, `Invoice ${i.number} is paid`, { title: 'Thank you for your payment', say: [hi(o.name), `We received ${money(i.amount, i.currency)} for ${r.name}.`], facts: [['Invoice', String(i.number)], ['Period', span(i)]] }, { key: 'invoice-paid:' + i.id }))
+async function forSeller(ctx: Ctx, i: Row, key: string, what: string, say: string): Promise<Draft[]> {
+  const r = (await ctx.db.get('SELECT * FROM restaurants WHERE id=?', i.rid))!, o = await ownerOf(ctx, i.rid), t = `${r.name} ${what}`
+  return (await admins(ctx)).map(a => ours(a.email, t, { title: t, say: [say], facts: [['Invoice', String(i.number)], ['Amount', money(i.amount, i.currency)], ...i.ref ? [['Their note', i.ref] as [string, string]] : [], ['Owner', o?.name ?? ''], ['Phone', JSON.parse(r.settings).phone || 'Not given']], button: ['Open your admin', ctx.site + '/admin'], foot: `Sent by your own ${BRAND} admin.` }, { rid: r.id, reply: o?.email, key: `${key}:${i.id}:${a.email}` }))
+}
+export const saidPaid = (ctx: Ctx, i: Row) => forSeller(ctx, i, 'said', 'says they have paid', 'Check your account, then mark the invoice as paid.')
+export const lateNews = (ctx: Ctx, i: Row) => forSeller(ctx, i, 'late', 'has not paid', 'The invoice is more than 5 days late, and they have had two reminders. You can call them, or pause the restaurant in your admin.')
+
 export const testLetter = (ctx: Ctx, to: string): Draft => ours(to, 'Your emails are working', { title: 'Your emails are working', say: [`This is a test from your ${BRAND} admin. Restaurants and their guests now get emails from this address.`], button: ['Open your admin', ctx.site + '/admin'], foot: `Sent by your own ${BRAND} admin.` })

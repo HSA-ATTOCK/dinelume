@@ -8,6 +8,7 @@ import { createRestaurant, seedDemo } from './setup.ts'
 import { siteOf } from './site.ts'
 import { notify, why } from './mail.ts'
 import * as L from './letters.ts'
+import { sellerBilling } from './billing.ts'
 import type { Kit } from './app.ts'
 
 const contact = str(120).refine(s => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) || /^[+()\d\s.-]+$/.test(s) && s.replace(/\D/g, '').length >= 7, 'Enter a phone number or an email address we can reach you on.')
@@ -16,8 +17,8 @@ export function platformRoutes(app: Hono<Env>, { ctx, ip, userOf }: Kit) {
   const { db } = ctx, p = new Hono<Env>()
   p.use('*', async (c, next) => { if ((await userOf(c))?.role !== 'platform') throw new Fail(401, 'Sign in with the platform login.'); await next() })
   p.get('/restaurants', async c => c.json((await db.all(`SELECT r.*, (SELECT COUNT(*) FROM tables WHERE rid=r.id AND live=1) tables, (SELECT COUNT(*) FROM orders WHERE rid=r.id AND created>?) orders,
-    (SELECT email FROM users WHERE rid=r.id AND role='owner') AS owner, (SELECT name FROM users WHERE rid=r.id AND role='owner') AS owner_name FROM restaurants r ORDER BY created DESC`, Date.now() - 7 * 86400e3))
-    .map(r => ({ ...toRestaurant(r), tables: r.tables, orders7: r.orders, siteOn: siteOf(r).on, owner: r.owner, ownerName: r.owner_name, created: r.created }))))
+    (SELECT email FROM users WHERE role='owner' AND (rid=r.id OR id IN(SELECT uid FROM owners WHERE rid=r.id)) ORDER BY seq LIMIT 1) AS owner, (SELECT name FROM users WHERE role='owner' AND (rid=r.id OR id IN(SELECT uid FROM owners WHERE rid=r.id)) ORDER BY seq LIMIT 1) AS owner_name FROM restaurants r ORDER BY created DESC`, Date.now() - 7 * 86400e3))
+    .map(r => ({ ...toRestaurant(r), tables: r.tables, orders7: r.orders, siteOn: siteOf(r).on, owner: r.owner, ownerName: r.owner_name, created: r.created, domain: r.domain, domainSeen: r.domain_seen, price: r.price, priceCur: r.price_cur, billNext: r.bill_next }))))
   p.post('/restaurants', async c => {
     const { rid } = await createRestaurant(ctx, await body(c, z.object({ name: str(60, 2), ownerName: str(60, 1), email, password, currency, tz, start: z.enum(['hall', 'cafe', 'blank']) })))
     notify(ctx, async () => [await L.added(ctx, rid)])
@@ -38,6 +39,7 @@ export function platformRoutes(app: Hono<Env>, { ctx, ip, userOf }: Kit) {
     if (b.status !== r.status || (b.status === 'trial' && b.extendDays)) notify(ctx, async () => [await L.statusChanged(ctx, r.id, { status: r.status, trial_ends: r.trial_ends })])
     return c.json({ ok: true })
   })
+  sellerBilling(p, ctx)
   p.get('/enquiries', async c => c.json(await db.all('SELECT id,restaurant,name,contact,tables,message,created FROM enquiries WHERE done IS NULL ORDER BY created DESC LIMIT 200')))
   p.post('/enquiries/:id/done', async c => { await db.run('UPDATE enquiries SET done=? WHERE id=?', Date.now(), c.req.param('id')); return c.json({ ok: true }) })
   p.get('/mails', async c => c.json({ on: !!ctx.post, list: await db.all('SELECT id,recipient,subject,created,sent,error FROM mails ORDER BY created DESC LIMIT 30') }))

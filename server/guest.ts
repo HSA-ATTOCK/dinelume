@@ -5,11 +5,13 @@ import type { GuestState } from '../shared/types.ts'
 import { happyAt } from '../shared/hours.ts'
 import { shareOf, splitEven } from '../shared/money.ts'
 import { blockedReason, Fail, id, sha, toRestaurant } from './core.ts'
-import { body, email, int, key, method, num, phone, qty, str, type C, type Env } from './input.ts'
+import { birthday, body, email, int, key, maybeEmail, method, num, phone, qty, str, type C, type Env } from './input.ts'
 import * as S from './service.ts'
 import { QUIZ } from './quiz.ts'
 import { notify } from './mail.ts'
 import { badReview, receipt } from './letters.ts'
+import { cardCode, cardOf } from './cards.ts'
+import { warnLow } from './stock.ts'
 import { pub, type Kit } from './app.ts'
 
 export function guestRoutes(app: Hono<Env>, { ctx, ip, cookie, stream }: Kit) {
@@ -54,7 +56,7 @@ export function guestRoutes(app: Hono<Env>, { ctx, ip, cookie, stream }: Kit) {
   g.get('/state', async c => {
     const r = c.get('r'), v = c.get('visit'), d = c.get('diner'), plan = S.planOf(c.get('row')), s = r.settings
     const [visit, member, prize, cart, calls, review] = await Promise.all([
-      S.fullVisit(ctx, r, v), d.phone && db.get(`SELECT ${S.balance(r)} n FROM members WHERE rid=? AND phone=?`, r.id, d.phone),
+      S.fullVisit(ctx, r, v), d.phone && db.get(`SELECT ${S.balance(r)} n,birthday,treated FROM members WHERE rid=? AND phone=?`, r.id, d.phone),
       s.rewardDishId ? db.get('SELECT * FROM dishes WHERE id=? AND rid=?', s.rewardDishId, r.id) : undefined,
       S.cartOf(ctx, r, v.id), S.callsOf(ctx, r.id, v.id), db.get('SELECT 1 FROM reviews WHERE did=?', d.id),
     ])
@@ -64,6 +66,7 @@ export function guestRoutes(app: Hono<Env>, { ctx, ip, cookie, stream }: Kit) {
       tableLabel: visit.tableIds.map(t => plan.tables.find(x => x.id === t)?.label ?? '?').join(' + '),
       ...happyAt(s, Date.now()), cart, calls, reviewed: !!review, now: Date.now(),
       rewards: { mode: s.rewardMode, threshold: S.rewardCost(r), dishName: prize ? S.toDish(prize).name : null, points, phone: d.phone ? '•••' + d.phone.slice(-3) : null, redeemable: !!prize && !prize.sold_out && points != null && points >= S.rewardCost(r) },
+      birthday: s.birthdayOn ? { pct: s.birthdayPct, known: !!(member && member.birthday), on: !!member && S.canTreat(r, member, Date.now()) } : null,
     }
     return c.json(out)
   })
@@ -90,10 +93,13 @@ export function guestRoutes(app: Hono<Env>, { ctx, ip, cookie, stream }: Kit) {
   g.post('/order', async c => {
     const r = c.get('r'), v = c.get('visit')
     await limit.check('order:' + v.id, 20, 600e3)
-    await db.tx(async () => {
-      await S.placeOrder(ctx, r, v.id, await S.cartOf(ctx, r, v.id), r.settings.autoAccept)
+    const { out } = await db.tx(async () => {
+      const p = await S.placeOrder(ctx, r, v.id, await S.cartOf(ctx, r, v.id), r.settings.autoAccept)
       await db.run('DELETE FROM cart WHERE vid=?', v.id)
+      return p
     })
+    if (out) await S.bump(ctx, r.id, null, 'menu')
+    if (r.settings.autoAccept) warnLow(ctx, r)
     return await changed(c, 'order')
   })
   g.post('/call', async c => {
@@ -105,7 +111,8 @@ export function guestRoutes(app: Hono<Env>, { ctx, ip, cookie, stream }: Kit) {
   g.post('/call/cancel', async c => { await db.run('UPDATE calls SET done=? WHERE vid=? AND done IS NULL', Date.now(), c.get('visit').id); return await changed(c) })
 
   g.post('/pay', async c => {
-    const b = await body(c, z.object({ mode: z.enum(['full', 'equal', 'mine']), tipPct: num(0, 50), method })), r = c.get('r'), v = c.get('visit'), d = c.get('diner')
+    const b = await body(c, z.object({ mode: z.enum(['full', 'equal', 'mine']), tipPct: num(0, 50), method, code: cardCode.optional() })), r = c.get('r'), v = c.get('visit'), d = c.get('diner')
+    if (b.method === 'gift') await limit.check('card:' + ip(c), 15, 600e3)
     await db.tx(async () => {
       const f = await S.fullVisit(ctx, r, await S.getVisit(ctx, r.id, v.id))
       if (f.orders.some(o => o.status === 'placed')) throw new Fail(409, 'An order is still waiting for staff. Pay once it is accepted.')
@@ -113,9 +120,10 @@ export function guestRoutes(app: Hono<Env>, { ctx, ip, cookie, stream }: Kit) {
       if (!f.bill.remaining) throw new Fail(409, f.bill.total ? 'The bill is already covered.' : 'There is nothing to pay yet.')
       const mine = f.orders.filter(o => o.status === 'accepted').flatMap(o => o.items).filter(i => i.dinerId === d.id && i.status !== 'cancelled').reduce((s, i) => s + i.price * i.qty, 0)
       const want = b.mode === 'full' ? f.bill.remaining : b.mode === 'mine' ? shareOf(mine, f.bill.subtotal, f.bill.total) : splitEven(f.bill.total, f.diners.length)[f.diners.findIndex(x => x.id === d.id)]
-      const amount = Math.min(want, f.bill.remaining)
+      // A gift card pays as far as it reaches. It is only charged once staff confirm.
+      const g = b.method === 'gift' ? await cardOf(ctx, r, 'code', b.code ?? '') : null, amount = Math.min(want, f.bill.remaining, g?.rest ?? Infinity)
       if (amount <= 0) throw new Fail(409, 'You have no dishes of your own on this bill. Choose another way to split.')
-      await db.run("INSERT INTO payments(id,rid,vid,did,amount,tip,method,status,created) VALUES(?,?,?,?,?,?,?,'pending',?)", id(), r.id, v.id, d.id, amount, Math.round((amount * b.tipPct) / 100), b.method, Date.now())
+      await db.run("INSERT INTO payments(id,rid,vid,did,amount,tip,method,status,created,card) VALUES(?,?,?,?,?,?,?,'pending',?,?)", id(), r.id, v.id, d.id, amount, Math.min(Math.round((amount * b.tipPct) / 100), g ? g.rest - amount : Infinity), b.method, Date.now(), g?.id ?? null)
     })
     return await changed(c, 'pay')
   })
@@ -126,6 +134,18 @@ export function guestRoutes(app: Hono<Env>, { ctx, ip, cookie, stream }: Kit) {
     const b = await body(c, z.object({ phone }))
     await db.run('INSERT INTO members(rid,phone,name) VALUES(?,?,?) ON CONFLICT DO NOTHING', c.get('r').id, b.phone, c.get('diner').name)
     await db.run('UPDATE diners SET phone=? WHERE id=?', b.phone, c.get('diner').id)
+    return await changed(c)
+  })
+  /** A birthday can be given once. Only the restaurant can change it later, so nobody moves theirs to today. */
+  g.post('/birthday', async c => {
+    await limit.check('member:' + ip(c), 20, 3600e3)
+    const b = await body(c, z.object({ phone, birthday, email: maybeEmail })), r = c.get('r'), d = c.get('diner')
+    if (!r.settings.birthdayOn) throw new Fail(409, 'There is no birthday offer right now.')
+    await db.tx(async () => {
+      await db.run('INSERT INTO members(rid,phone,name) VALUES(?,?,?) ON CONFLICT DO NOTHING', r.id, b.phone, d.name)
+      await db.run('UPDATE members SET birthday=COALESCE(birthday,?),email=COALESCE(email,?) WHERE rid=? AND phone=?', b.birthday, b.email || null, r.id, b.phone)
+      await db.run('UPDATE diners SET phone=? WHERE id=?', b.phone, d.id)
+    })
     return await changed(c)
   })
   g.post('/redeem', async c => {

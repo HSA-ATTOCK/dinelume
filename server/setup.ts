@@ -21,18 +21,22 @@ export async function syncTables(c: Ctx, rid: string, plan: FloorPlan) {
 }
 
 export interface NewRestaurant { name: string; ownerName: string; email: string; password: string; currency: string; tz: string; color?: string; phone?: string; start?: 'hall' | 'cafe' | 'blank' }
+/** One restaurant, without anybody who can sign in to it yet. */
+export async function makePlace(c: Ctx, n: { name: string; currency: string; color?: string; start?: NewRestaurant['start']; settings: Settings }, waits: boolean, sections = true) {
+  const rid = id(), base = n.name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'restaurant'
+  let slug = base
+  for (let i = 2; await c.db.get('SELECT 1 FROM restaurants WHERE slug=?', slug); i++) slug = `${base}-${i}`
+  const plan = { hall: SAMPLE_PLAN, cafe: CAFE_PLAN, blank: BLANK_PLAN }[n.start ?? 'cafe']
+  await c.db.run('INSERT INTO restaurants(id,slug,name,color,currency,status,trial_ends,settings,floor,created) VALUES(?,?,?,?,?,?,?,?,?,?)', rid, slug, n.name, n.color ?? '#ff5a2b', n.currency, waits ? 'pending' : 'trial', waits ? 0 : Date.now() + TRIAL_DAYS * 86400e3, JSON.stringify(n.settings), JSON.stringify(plan), Date.now())
+  await syncTables(c, rid, plan)
+  if (sections) await c.db.batch(['Starters', 'Mains', 'Drinks', 'Desserts'].map((x, i): Stmt => ['INSERT INTO categories(id,rid,name,sort) VALUES(?,?,?,?)', id(), rid, x, i]))
+  return rid
+}
 /** Someone who signs up by themselves waits for approval. The free trial starts when they are let in. */
 export async function createRestaurant(c: Ctx, n: NewRestaurant, waits = false) {
   return await c.db.tx(async () => {
     if (await c.db.get('SELECT 1 FROM users WHERE email=?', n.email)) throw new Fail(409, 'That email already has an account. Sign in instead.')
-    const rid = id(), base = n.name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'restaurant'
-    let slug = base
-    for (let i = 2; await c.db.get('SELECT 1 FROM restaurants WHERE slug=?', slug); i++) slug = `${base}-${i}`
-    const plan = { hall: SAMPLE_PLAN, cafe: CAFE_PLAN, blank: BLANK_PLAN }[n.start ?? 'cafe']
-    const s: Settings = { ...DEFAULT_SETTINGS, tz: n.tz, phone: n.phone ?? '' }
-    await c.db.run('INSERT INTO restaurants(id,slug,name,color,currency,status,trial_ends,settings,floor,created) VALUES(?,?,?,?,?,?,?,?,?,?)', rid, slug, n.name, n.color ?? '#ff5a2b', n.currency, waits ? 'pending' : 'trial', waits ? 0 : Date.now() + TRIAL_DAYS * 86400e3, JSON.stringify(s), JSON.stringify(plan), Date.now())
-    await syncTables(c, rid, plan)
-    await c.db.batch(['Starters', 'Mains', 'Drinks', 'Desserts'].map((x, i): Stmt => ['INSERT INTO categories(id,rid,name,sort) VALUES(?,?,?,?)', id(), rid, x, i]))
+    const rid = await makePlace(c, { ...n, settings: { ...DEFAULT_SETTINGS, tz: n.tz, phone: n.phone ?? '' } }, waits)
     const uid = id()
     await c.db.run('INSERT INTO users(id,rid,email,name,pass,role) VALUES(?,?,?,?,?,?)', uid, rid, n.email, n.ownerName, hashPass(n.password), 'owner')
     return { rid, uid }
@@ -158,7 +162,7 @@ export async function seedDemo(c: Ctx, olderThan = -1): Promise<string> {
       return { v, ds }
     }
     const order = async (vid: string, list: ReturnType<typeof item>[], agoMin: number, state: 'placed' | 'cooking' | 'served') => {
-      const oid = await placeOrder(c, r, vid, list, state !== 'placed'), back = agoMin * 60000
+      const { oid } = await placeOrder(c, r, vid, list, state !== 'placed'), back = agoMin * 60000
       await c.db.run('UPDATE orders SET created=created-?, accepted=accepted-?, due=due-? WHERE id=?', back, back, back, oid)
       if (state === 'served') await c.db.run("UPDATE items SET status='served',ready=? WHERE oid=?", now - 60000, oid)
     }
@@ -178,7 +182,7 @@ export async function seedDemo(c: Ctx, olderThan = -1): Promise<string> {
       const vid = id()
       await c.db.run("INSERT INTO visits(id,rid,tids,guests,opened) VALUES(?,?,'[]',0,?)", vid, rid, now - agoMin * MIN)
       await c.db.run('INSERT INTO takeaway(vid,rid,code,name,phone,pickup,asap) VALUES(?,?,?,?,?,?,?)', vid, rid, token().slice(0, 16), name, '', now + inMin * MIN, inMin < 60 ? 1 : 0)
-      const oid = await placeOrder(c, r, vid, list, false); await c.db.run('UPDATE orders SET created=? WHERE id=?', now - agoMin * MIN, oid)
+      const { oid } = await placeOrder(c, r, vid, list, false); await c.db.run('UPDATE orders SET created=? WHERE id=?', now - agoMin * MIN, oid)
       if (state !== 'placed') await acceptOrder(c, r, oid)
       if (state === 'ready') await c.db.run("UPDATE items SET status='ready',ready=? WHERE oid=?", now - MIN, oid)
     }

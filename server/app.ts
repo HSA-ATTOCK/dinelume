@@ -8,7 +8,8 @@ import { notify } from './mail.ts'
 import * as L from './letters.ts'
 import { daily } from './daily.ts'
 import type { Me, PublicRestaurant, Restaurant } from '../shared/types.ts'
-import { body, currency, email, hex, password, phone, str, tz, type C, type Env } from './input.ts'
+import { body, currency, email, hex, key, password, phone, str, tz, type C, type Env } from './input.ts'
+import { branchesOf } from './branches.ts'
 import { bookingRoutes } from './booking.ts'
 import { takeawayRoutes } from './takeaway.ts'
 import { queueRoutes } from './queue.ts'
@@ -21,7 +22,7 @@ export interface Kit {
   ctx: Ctx; ip: (c: C) => string; cookie: (c: C, name: string, v: string, days: number) => void
   userOf: (c: C) => Promise<Row | undefined>; stream: (c: C, topics: string[], kinds?: string[]) => Promise<Response>
 }
-export const pub = (ctx: Ctx, r: Restaurant): PublicRestaurant => ({ slug: r.slug, name: r.name, tagline: r.tagline, color: r.color, currency: r.currency, logo: r.logo, address: r.settings.address, phone: r.settings.phone, open: r.settings.open, close: r.settings.close, closedDays: r.settings.closedDays, closedDates: r.settings.closedDates, queueOn: r.settings.queueOn, takeawayOn: r.settings.takeawayOn, langs: r.settings.langs, emails: !!ctx.post && !r.demo })
+export const pub = (ctx: Ctx, r: Restaurant): PublicRestaurant => ({ slug: r.slug, name: r.name, tagline: r.tagline, color: r.color, currency: r.currency, logo: r.logo, address: r.settings.address, phone: r.settings.phone, open: r.settings.open, close: r.settings.close, closedDays: r.settings.closedDays, closedDates: r.settings.closedDates, queueOn: r.settings.queueOn, takeawayOn: r.settings.takeawayOn, deliveryOn: r.settings.deliveryOn && r.settings.areas.length > 0, google: r.settings.google, langs: r.settings.langs, emails: !!ctx.post && !r.demo })
 
 export function createApp(ctx: Ctx) {
   const { db, live, limit } = ctx
@@ -44,12 +45,17 @@ export function createApp(ctx: Ctx) {
     if (c.req.path.startsWith('/api')) c.header('Cache-Control', 'no-store')
   })
   const cookie: Kit['cookie'] = (c, name, v, days) => setCookie(c, name, v, { httpOnly: true, sameSite: 'Lax', secure: ctx.secure, path: '/', maxAge: days * 86400 })
-  const userOf: Kit['userOf'] = async c => { const t = getCookie(c, 'staff'); return t ? await db.get('SELECT u.* FROM sessions s JOIN users u ON u.id=s.uid WHERE s.hash=? AND s.expires>?', sha(t), Date.now()) : undefined }
+  /** `rid` is the restaurant this device has open, and `home` the one the login belongs to. They differ for owners with several. */
+  const userOf: Kit['userOf'] = async c => {
+    const t = getCookie(c, 'staff'); if (!t) return
+    const u = await db.get("SELECT u.*,o.rid AS other FROM sessions s JOIN users u ON u.id=s.uid LEFT JOIN owners o ON o.uid=u.id AND o.rid=s.rid AND u.role='owner' WHERE s.hash=? AND s.expires>?", sha(t), Date.now())
+    return u && { ...u, home: u.rid, rid: u.other ?? u.rid }
+  }
 
   /** Live updates carry only "something changed"; phones then fetch the latest state. */
   const stream: Kit['stream'] = async (c, topics, kinds) => live.stream(topics, (t, k) => !t.startsWith('r:') || !kinds || kinds.includes(k), c.req.header('last-event-id'))
 
-  const me = async (u: Row): Promise<Me> => ({ id: u.id, name: u.name, email: u.email, role: u.role, restaurant: u.rid ? toRestaurant(await S.restaurantRow(ctx, u.rid)) : null })
+  const me = async (u: Row): Promise<Me> => ({ id: u.id, name: u.name, email: u.email, role: u.role, restaurant: u.rid ? toRestaurant(await S.restaurantRow(ctx, u.rid)) : null, branches: await branchesOf(ctx, { home: u.rid, ...u }) })
   async function signIn(c: C, uid: string) {
     const t = token()
     await tidy(db)
@@ -57,6 +63,20 @@ export function createApp(ctx: Ctx) {
     cookie(c, 'staff', t, 30)
   }
   app.get('/api/me', async c => { const u = await userOf(c); return c.json({ me: u ? await me(u) : null, demo: ctx.demo, emails: !!ctx.post }) })
+  /** Takes an owner to another of their restaurants, on this device. */
+  app.post('/api/branch', async c => {
+    const u = await userOf(c); if (!u) throw new Fail(401, 'Sign in first.')
+    const b = await body(c, z.object({ id: key })), to = (await branchesOf(ctx, u)).find(x => x.id === b.id); if (!to) throw new Fail(404, 'That branch is not yours.')
+    if (to.status === 'pending' || to.status === 'declined') throw new Fail(409, 'This branch has not been approved yet.')
+    await db.run('UPDATE sessions SET rid=? WHERE hash=?', to.id === u.home ? null : to.id, sha(getCookie(c, 'staff')!))
+    return c.json({ me: await me((await userOf(c))!) })
+  })
+  /** The link at the end of a birthday email. */
+  app.post('/api/stop/:token', async c => {
+    await limit.check('stop:' + ip(c), 30, 3600e3)
+    if (!await db.run('UPDATE members SET email=NULL WHERE stop=?', c.req.param('token'))) throw new Fail(404, 'This link is not known.')
+    return c.json({ ok: true })
+  })
   const dummy = hashPass('nobody')
   app.post('/api/login', async c => {
     const b = await body(c, z.object({ email, password: z.string().max(200) })), k = `login:${ip(c)}:${b.email}`

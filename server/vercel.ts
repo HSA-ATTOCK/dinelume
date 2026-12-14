@@ -6,6 +6,8 @@ import { createApp } from './app.ts'
 import { CountedLimiter, CountedLive, type Ctx } from './core.ts'
 import { openPost } from './mail.ts'
 import { openSupabase } from './db-supabase.ts'
+import { HOME } from '../shared/config.ts'
+import { openReader } from './menu-photo.ts'
 import { ensurePlatform, seedDemo } from './setup.ts'
 import { siteHead } from './site.ts'
 
@@ -17,9 +19,9 @@ const address = () => process.env.DATABASE_URL || process.env.POSTGRES_URL
 async function start(host: string | undefined) {
   const url = address(); if (!url) return null
   const db = await openSupabase(url)
-  // Vercel only passes on requests for this project's own addresses, so the host can be trusted when nothing else is set.
-  const site = (process.env.SITE_URL || `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL || host}`).replace(/\/$/, '')
-  const ctx: Ctx = { db, live: new CountedLive(db), limit: new CountedLimiter(db), demo: process.env.DEMO !== 'off', secure: true, trustProxy: true, post: openPost(process.env), site, later: p => waitUntil(p) }
+  // Restaurants can have their own web addresses here, so links in emails cannot use whichever address the first visitor came to.
+  const site = (process.env.SITE_URL || (process.env.VERCEL_ENV === 'production' ? HOME : `https://${host}`)).replace(/\/$/, '')
+  const ctx: Ctx = { db, live: new CountedLive(db), limit: new CountedLimiter(db), demo: process.env.DEMO !== 'off', secure: true, trustProxy: true, post: openPost(process.env), read: openReader(process.env), site, later: p => waitUntil(p) }
   const { ADMIN_EMAIL: email, ADMIN_PASSWORD: pass } = process.env
   if (email && pass && pass.length >= 8) await ensurePlatform(ctx, email, pass)
   if (ctx.demo) await seedDemo(ctx, Infinity).catch(e => console.error('The demo could not be filled', e))
