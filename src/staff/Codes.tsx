@@ -12,7 +12,7 @@ export default function Codes() {
   const [door, setDoor] = useState(''), queueOn = s.restaurant.settings.queueOn
   useEffect(() => { if (queueOn) void QRCode.toString(`${location.origin}/queue/${s.restaurant.slug}`, { type: 'svg', margin: 0, errorCorrectionLevel: 'M', color: { dark: '#1d0f1a', light: '#ffffff' } }).then(setDoor); else setDoor('') }, [queueOn, s.restaurant.slug])
   const local = ['localhost', '127.0.0.1'].includes(location.hostname)
-  return <Page title="Table codes" actions={<><a className="btn btn-soft" href={`/book/${s.restaurant.slug}`} target="_blank" rel="noreferrer">Open your booking page</a><Button kind="main" icon="print" disabled={!list.length} onClick={() => print()}>Print all</Button></>}>
+  return <Page title="Table codes" actions={<><a className="btn btn-soft" href={`/book/${s.restaurant.slug}`} target="_blank" rel="noreferrer">Open your booking page</a><Button kind="main" icon="print" disabled={!list.length} onClick={() => { void api('/staff/setup', { key: 'codes' }).catch(() => {}); print() }}>Print all</Button></>}>
     <p className="dim no-print">Print these, cut them out and put one on each table. Guests scan the code to order.{door && ' The first card is for your entrance, so walk-in guests can join the queue.'}</p>
     {local && <p className="blocked no-print">These codes point to this computer only. Print them after the app is online at its own web address.</p>}
     {!list.length && <Empty icon="qr" title="No tables yet" text="Add tables on the Hall map page first." />}

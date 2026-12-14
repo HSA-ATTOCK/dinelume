@@ -12,7 +12,7 @@ import type { Tools } from './owner.ts'
 
 // No letters or digits that look alike, because people read these out.
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
-const newCode = () => Array.from({ length: 10 }, () => LETTERS[randomInt(LETTERS.length)]).join('')
+export const newCode = () => Array.from({ length: 10 }, () => LETTERS[randomInt(LETTERS.length)]).join('')
 export const showCode = (code: string) => `${code.slice(0, 5)}-${code.slice(5)}`
 export const cardCode = z.string().transform(s => s.toUpperCase().replace(/[^A-Z0-9]/g, '')).pipe(z.string().length(10, 'A gift card code has 10 letters and digits.'))
 

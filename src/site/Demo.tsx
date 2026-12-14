@@ -4,7 +4,7 @@ import { Icon } from '../lib/icons.tsx'
 import { Logo, useAct, usePageTitle } from '../lib/ui.tsx'
 import './site.css'
 
-const ROLES = [['guest', 'qr', 'Guest', 'Sit at a table, order, play and split the bill'], ['waiter', 'map', 'Waiter', 'Answer calls and approve orders on the live hall'], ['kitchen', 'chef', 'Kitchen', 'Cook the tickets as they arrive at each station'], ['owner', 'chart', 'Owner', 'See sales, edit the menu and redesign the hall']] as const
+const ROLES = [['guest', 'qr', 'Guest', 'Sit at a table, order, play and split the bill'], ['waiter', 'map', 'Waiter', 'Answer calls and approve orders on the live hall'], ['kitchen', 'chef', 'Kitchen', 'Cook the tickets as they arrive at each station'], ['driver', 'bike', 'Driver', 'Bring an order to the door and take the payment'], ['owner', 'chart', 'Owner', 'See sales, edit the menu and redesign the hall']] as const
 export default function Demo() {
   usePageTitle('Live demo')
   const go = useNavigate(), { act, busy } = useAct()

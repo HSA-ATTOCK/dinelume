@@ -138,7 +138,7 @@ export function createApp(ctx: Ctx) {
   app.post('/api/demo', async c => {
     if (!ctx.demo) throw new Fail(404, 'The demo is turned off.')
     await limit.check('demo:' + ip(c), 60, 600e3)
-    const b = await body(c, z.object({ role: z.enum(['guest', 'waiter', 'kitchen', 'owner']) }))
+    const b = await body(c, z.object({ role: z.enum(['guest', 'waiter', 'kitchen', 'driver', 'owner']) }))
     let r = await db.get('SELECT * FROM restaurants WHERE demo=1')
     if (!r || r.created < Date.now() - 2 * 3600e3) { const rid = await seedDemo(ctx, 2 * 3600e3); r = await S.restaurantRow(ctx, rid); await S.bump(ctx, rid) }
     if (b.role === 'guest') {
@@ -147,7 +147,7 @@ export function createApp(ctx: Ctx) {
       return c.json({ to: '/t/' + (t.find(x => x.label === '5') ?? t[0]).qr })
     }
     await signIn(c, (await db.get('SELECT id FROM users WHERE rid=? AND role=? ORDER BY seq', r.id, b.role))!.id)
-    return c.json({ to: { waiter: '/app/floor', kitchen: '/app/kitchen', owner: '/app' }[b.role] })
+    return c.json({ to: { waiter: '/app/floor', kitchen: '/app/kitchen', driver: '/app/deliveries', owner: '/app' }[b.role] })
   })
 
   const kit: Kit = { ctx, ip, cookie, userOf, stream }

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { METHOD_LABEL, TONE_LABEL, type Dish, type Method, type Visit } from '../../shared/types.ts'
+import { METHOD_LABEL, TONE_LABEL, type Dish, type GiftCard, type Method, type Visit } from '../../shared/types.ts'
 import { digits, money, toMajor, toMinor } from '../../shared/money.ts'
 import { offer } from '../../shared/hours.ts'
 import { mmss, timeIn } from '../../shared/time.ts'
@@ -25,6 +25,7 @@ export function TablePanel({ id, onClose, onPick }: { id: string; onClose: () =>
   const due = v.bill.total - v.bill.paid
   return <div className="panel">{head}
     <div className="row wrap faces-row">{v.diners.map(d => <span key={d.id} className="row"><Avatar name={d.name} color={d.color} size={28} />{d.name}</span>)}<span className="dim">{v.guests} {v.guests === 1 ? 'guest' : 'guests'}, here {mmss(now - v.openedAt)}</span></div>
+    {v.birthday && <section className="booked"><h3>{v.birthday.name} has a birthday this week</h3><p className="dim">Ask to see a date of birth, then take {s.restaurant.settings.birthdayPct}% off the whole bill. It works once a year.</p><Button kind="main" small icon="gift" disabled={busy} onClick={() => act(() => api(`/staff/visit/${v.id}/birthday`, { dinerId: v.birthday!.dinerId }), `${s.restaurant.settings.birthdayPct}% off`)}>Give the birthday offer</Button></section>}
     <div className="panel-orders">{v.orders.map(o => <section key={o.id}><h3 className="row between"><span>Order {o.number}</span>{o.status === 'placed' ? <Button small kind="main" disabled={busy} onClick={() => act(() => api(`/staff/order/${o.id}/accept`, {}), 'Sent to the kitchen')}>Send to kitchen</Button> : o.status === 'declined' ? <small className="dim">Declined</small> : null}</h3>
       <ul>{o.items.map(i => <li key={i.id} className={`st-${i.status}`}><b className="num">{i.qty}</b><span className="grow">{i.name}{i.size && `, ${i.size}`}{i.note && <small>{i.note}</small>}</span><small>{o.status === 'declined' ? 'Declined' : STATE[i.status]}</small>{o.status === 'accepted' && boss && (i.status === 'cooking' || i.status === 'ready') && <IconButton n="x" label={`Cancel ${i.name}`} disabled={busy} onClick={() => act(() => api('/staff/item/' + i.id, { status: 'cancelled' }), `${i.name} cancelled`)} />}</li>)}</ul></section>)}
       {!v.orders.length && <p className="dim">No orders yet. Guests can scan their code, or you can take the order here.</p>}</div>
@@ -50,12 +51,13 @@ function TakeOrder({ v, onDone }: { v: Visit; onDone: () => void }) {
   </div>
 }
 function TakePay({ v, onDone }: { v: Visit; onDone: () => void }) {
-  const { s } = useStaff(), cur = s.restaurant.currency, left = v.bill.remaining, [amount, setA] = useState(String(toMajor(left, cur))), [tip, setTip] = useState(''), [given, setGiven] = useState(''), [method, setM] = useState<Method>('cash'), { act, busy } = useAct()
+  const { s } = useStaff(), cur = s.restaurant.currency, left = v.bill.remaining, [amount, setA] = useState(String(toMajor(left, cur))), [tip, setTip] = useState(''), [given, setGiven] = useState(''), [method, setM] = useState<Method>('cash'), [code, setCode] = useState(''), [card, setCard] = useState<GiftCard | null>(null), { act, busy } = useAct(), gift = method === 'gift'
   const a = toMinor(+amount || 0, cur), t = toMinor(+tip || 0, cur), change = toMinor(+given || 0, cur) - a - t, step = 10 ** -digits(cur)
-  return <form className="stack" onSubmit={async e => { e.preventDefault(); if (await act(() => api(`/staff/visit/${v.id}/pay`, { amount: a, tip: t, method }), `${money(a + t, cur)} recorded`)) onDone() }}>
+  return <form className="stack" onSubmit={async e => { e.preventDefault(); if (await act(() => api(`/staff/visit/${v.id}/pay`, { amount: a, tip: gift ? 0 : t, method, code: gift ? code : undefined }), `${money(gift ? a : a + t, cur)} recorded`)) onDone() }}>
     <div className="chips">{(Object.keys(METHOD_LABEL) as Method[]).map(m => <button type="button" key={m} aria-pressed={method === m} onClick={() => setM(m)}>{METHOD_LABEL[m]}</button>)}</div>
-    <div className="fields two"><Field label="Amount" hint={`${money(left, cur)} left to pay`}><input type="number" inputMode="decimal" required min={step} step={step} max={toMajor(left, cur)} value={amount} onChange={e => setA(e.target.value)} /></Field><Field label="Tip"><input type="number" inputMode="decimal" min={0} step={step} value={tip} onChange={e => setTip(e.target.value)} /></Field></div>
+    {gift && <div className="row" style={{ alignItems: 'end' }}><div className="grow"><Field label="Gift card code" hint={card ? `${money(card.rest, cur)} left on this card` : undefined}><input required maxLength={20} autoComplete="off" autoCapitalize="characters" placeholder="ABCDE-12345" value={code} onChange={e => { setCode(e.target.value); setCard(null) }} /></Field></div>{!card && <Button disabled={busy || !code.trim()} onClick={() => act(async () => { const g = await api<GiftCard>('/staff/cards/check', { code }); setCard(g); setA(String(toMajor(Math.min(left, g.rest), cur))) })}>Check</Button>}</div>}
+    <div className="fields two"><Field label="Amount" hint={`${money(left, cur)} left to pay`}><input type="number" inputMode="decimal" required min={step} step={step} max={toMajor(left, cur)} value={amount} onChange={e => setA(e.target.value)} /></Field>{!gift && <Field label="Tip"><input type="number" inputMode="decimal" min={0} step={step} value={tip} onChange={e => setTip(e.target.value)} /></Field>}</div>
     {method === 'cash' && <Field label="Cash handed over" hint={given && change >= 0 ? `Give back ${money(change, cur)}` : given ? `${money(-change, cur)} short` : 'Works out the change'}><input type="number" inputMode="decimal" min={0} step={step} value={given} onChange={e => setGiven(e.target.value)} /></Field>}
-    <Button type="submit" kind="main" wide disabled={busy || a <= 0 || a > left}><Icon n="check" />Record {money(a + t, cur)}</Button>
+    <Button type="submit" kind="main" wide disabled={busy || a <= 0 || a > left}><Icon n="check" />Record {money(gift ? a : a + t, cur)}</Button>
   </form>
 }

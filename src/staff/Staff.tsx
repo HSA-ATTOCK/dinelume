@@ -1,6 +1,6 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useState, type ReactNode } from 'react'
 import { Navigate, NavLink, Route, Routes, useNavigate } from 'react-router'
-import type { Me, Menu, Role, StaffState } from '../../shared/types.ts'
+import { ROLE_LABEL, type Me, type Menu, type Role, type StaffState } from '../../shared/types.ts'
 import { api, useLive } from '../lib/api.ts'
 import { brandVars } from '../lib/color.ts'
 import { chime, setSound, soundOn } from '../lib/sound.ts'
@@ -12,15 +12,22 @@ import './staff.css'
 const Floor = lazy(() => import('./Floor.tsx')), Kitchen = lazy(() => import('./Kitchen.tsx')), Bookings = lazy(() => import('./Bookings.tsx')), Overview = lazy(() => import('./Overview.tsx'))
 const Takeaways = lazy(() => import('./Takeaways.tsx')), Languages = lazy(() => import('./Languages.tsx')), Customers = lazy(() => import('./Customers.tsx')), Replay = lazy(() => import('./Replay.tsx'))
 const MenuAdmin = lazy(() => import('./MenuAdmin.tsx')), HallPage = lazy(() => import('./HallPage.tsx')), Codes = lazy(() => import('./Codes.tsx')), WebsitePage = lazy(() => import('./WebsitePage.tsx')), Team = lazy(() => import('./Team.tsx')), SettingsPage = lazy(() => import('./SettingsPage.tsx'))
+const StockPage = lazy(() => import('./StockPage.tsx')), Profit = lazy(() => import('./Profit.tsx')), Shifts = lazy(() => import('./Shifts.tsx')), Cards = lazy(() => import('./Cards.tsx')), Branches = lazy(() => import('./Branches.tsx')), BillingPage = lazy(() => import('./BillingPage.tsx')), Driver = lazy(() => import('./Driver.tsx'))
 
 interface Ctx { s: StaffState; menu: Menu; me: Me; refreshMe: () => void }
 const StaffCtx = createContext<Ctx | null>(null)
 export const useStaff = () => useContext(StaffCtx)!
 
+/** Opens another restaurant of the same owner. Everything on screen belongs to one restaurant, so it starts fresh. */
+export const switchBranch = async (id: string) => { await api('/branch', { id }); location.href = '/app' }
+
 const ALL: Role[] = ['owner', 'manager', 'waiter', 'kitchen'], BOSS: Role[] = ['owner', 'manager'], HALL: Role[] = ['owner', 'manager', 'waiter']
-const NAV: { to: string; icon: IconName; name: string; roles: Role[] }[] = [
-  { to: '/app', icon: 'chart', name: 'Today', roles: BOSS }, { to: '/app/floor', icon: 'map', name: 'Floor', roles: HALL }, { to: '/app/kitchen', icon: 'chef', name: 'Kitchen', roles: ALL }, { to: '/app/bookings', icon: 'calendar', name: 'Bookings', roles: HALL }, { to: '/app/takeaway', icon: 'bag', name: 'Takeaway', roles: HALL },
-  { to: '/app/menu', icon: 'book', name: 'Menu', roles: BOSS }, { to: '/app/languages', icon: 'words', name: 'Languages', roles: BOSS }, { to: '/app/customers', icon: 'gift', name: 'Customers', roles: BOSS }, { to: '/app/replay', icon: 'play', name: 'Replay', roles: BOSS }, { to: '/app/hall', icon: 'plan', name: 'Hall map', roles: BOSS }, { to: '/app/codes', icon: 'qr', name: 'Table codes', roles: BOSS }, { to: '/app/website', icon: 'globe', name: 'Website', roles: BOSS }, { to: '/app/team', icon: 'users', name: 'Team', roles: ['owner'] }, { to: '/app/settings', icon: 'gear', name: 'Settings', roles: ['owner'] },
+const NAV: { to: string; icon: IconName; name: string; roles: Role[]; group?: string }[] = [
+  { to: '/app', icon: 'chart', name: 'Today', roles: BOSS }, { to: '/app/floor', icon: 'map', name: 'Floor', roles: HALL }, { to: '/app/kitchen', icon: 'chef', name: 'Kitchen', roles: ALL }, { to: '/app/bookings', icon: 'calendar', name: 'Bookings', roles: HALL }, { to: '/app/takeaway', icon: 'bag', name: 'Takeaway', roles: HALL }, { to: '/app/deliveries', icon: 'bike', name: 'Deliveries', roles: ['driver'] },
+  { to: '/app/menu', icon: 'book', name: 'Menu', roles: BOSS, group: 'Food' }, { to: '/app/stock', icon: 'box', name: 'Stock', roles: [...BOSS, 'kitchen'], group: 'Food' }, { to: '/app/profit', icon: 'coins', name: 'Profit', roles: BOSS, group: 'Food' }, { to: '/app/languages', icon: 'words', name: 'Languages', roles: BOSS, group: 'Food' },
+  { to: '/app/customers', icon: 'star', name: 'Customers', roles: BOSS, group: 'Guests' }, { to: '/app/cards', icon: 'gift', name: 'Gift cards', roles: HALL, group: 'Guests' }, { to: '/app/website', icon: 'globe', name: 'Website', roles: BOSS, group: 'Guests' },
+  { to: '/app/shifts', icon: 'clock', name: 'Shifts', roles: [...ALL, 'driver'], group: 'People' }, { to: '/app/team', icon: 'users', name: 'Team', roles: ['owner'], group: 'People' },
+  { to: '/app/hall', icon: 'plan', name: 'Hall map', roles: BOSS, group: 'Restaurant' }, { to: '/app/codes', icon: 'qr', name: 'Table codes', roles: BOSS, group: 'Restaurant' }, { to: '/app/replay', icon: 'play', name: 'Replay', roles: BOSS, group: 'Restaurant' }, { to: '/app/branches', icon: 'shop', name: 'Branches', roles: ['owner'], group: 'Restaurant' }, { to: '/app/billing', icon: 'bill', name: 'Billing', roles: ['owner'], group: 'Restaurant' }, { to: '/app/settings', icon: 'gear', name: 'Settings', roles: ['owner'], group: 'Restaurant' },
 ]
 
 export default function Staff() {
@@ -47,37 +54,41 @@ function Approval({ me, check, onOut }: { me: Me; check: () => void; onOut: () =
 
 function Shell({ me, refreshMe, onOut }: { me: Me; refreshMe: () => void; onOut: () => void }) {
   const { state: s, menu, error, online } = useLive<StaffState, Menu>('/staff', k => {
+    if (me.role === 'driver') { if (k === 'ready') chime('ready'); return }
     if (k === 'call' || k === 'pay') { if (me.role !== 'kitchen') chime('call') } else if (k === 'queue') { if (me.role !== 'kitchen') chime('order') } else if (k === 'order') chime('order'); else if (k === 'ready' && me.role !== 'kitchen') chime('ready')
   })
   const [sound, setS] = useState(soundOn), [more, setMore] = useState(false), nav = NAV.filter(n => n.roles.includes(me.role)), small = nav.length > 5 ? nav.slice(0, 4) : nav
   if (error?.status === 401) return <Navigate to="/login" replace />
   if (!s || !menu) return <div style={{ height: '100dvh' }}><Spinner text={online ? 'Opening the restaurant' : 'Waiting for a connection'} /></div>
   const alerts = s.calls.filter(c => !c.assignedTo).length + s.visits.filter(v => !v.takeaway).reduce((n, v) => n + v.orders.filter(o => o.status === 'placed').length + v.payments.filter(p => p.status === 'pending').length, 0)
-  const badge: Record<string, number> = { '/app/floor': alerts, '/app/takeaway': s.visits.filter(v => v.takeaway && stageOf(v) !== 'cooking').length }
+  const badge: Record<string, number> = { '/app/floor': alerts, '/app/takeaway': s.visits.filter(v => v.takeaway && ['new', 'ready'].includes(stageOf(v))).length, '/app/deliveries': s.visits.filter(v => v.takeaway?.delivery && stageOf(v) === 'ready' && [null, me.id].includes(v.takeaway.delivery.driverId)).length }
   const link = (n: (typeof NAV)[number], close?: () => void) => <NavLink key={n.to} to={n.to} end={n.to === '/app'} onClick={close}><Icon n={n.icon} size={22} /><span>{n.name}</span>{badge[n.to] > 0 && <em aria-label={`${badge[n.to]} waiting`}>{badge[n.to]}</em>}</NavLink>
+  const wide = nav.filter(n => n.group).length > 5, heads = (n: (typeof NAV)[number], i: number, l: typeof nav) => wide && n.group && n.group !== l[i - 1]?.group ? <h3 key={n.group}>{n.group}</h3> : null
+  const places = me.branches.filter(b => b.status !== 'pending' && b.status !== 'declined'), pick = places.length > 1 && <select aria-label="Branch" value={s.restaurant.id} onChange={e => { void switchBranch(e.target.value).catch(() => location.reload()) }}>{places.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
   const toggle = () => { setSound(!sound); setS(!sound); if (!sound) chime('ready') }
   return (
     <StaffCtx value={{ s, menu, me, refreshMe }}>
       <div className="staff" style={brandVars(s.restaurant.color)}>
         {!online && <div className="offline" role="status">Reconnecting. What you see may be out of date.</div>}
         <aside className="side">
-          <div className="side-top">{s.restaurant.logo ? <img src={s.restaurant.logo} alt="" /> : <Mark size={30} />}<b>{s.restaurant.name}</b></div>
-          <nav aria-label="Main">{nav.map(n => link(n))}</nav>
-          <div className="side-foot"><span className="grow"><b>{me.name}</b><small className="dim">{{ owner: 'Owner', manager: 'Manager', waiter: 'Waiter', kitchen: 'Kitchen', platform: '' }[me.role]}</small></span><IconButton n={sound ? 'sound' : 'mute'} label={sound ? 'Turn sound off' : 'Turn sound on'} onClick={toggle} /><IconButton n="out" label="Sign out" onClick={onOut} /></div>
+          <div className="side-top">{s.restaurant.logo ? <img src={s.restaurant.logo} alt="" /> : <Mark size={30} />}{pick || <b>{s.restaurant.name}</b>}</div>
+          <nav aria-label="Main">{nav.map((n, i) => [heads(n, i, nav), link(n)])}</nav>
+          <div className="side-foot"><span className="grow"><b>{me.name}</b><small className="dim">{ROLE_LABEL[me.role]}</small></span><IconButton n={sound ? 'sound' : 'mute'} label={sound ? 'Turn sound off' : 'Turn sound on'} onClick={toggle} /><IconButton n="out" label="Sign out" onClick={onOut} /></div>
         </aside>
         <div className="staff-main">
-          {s.blocked && <p className="blocked" role="alert">{s.blocked} Guests cannot order until it is back on. Your data is safe. <a href="/#talk">Talk to us</a></p>}
+          {s.blocked && <p className="blocked" role="alert">{s.blocked} Guests cannot order until it is back on. Your data is safe. {me.role === 'owner' && <><a href="/app/billing">See your invoices</a> or </>}<a href="/#talk">{me.role === 'owner' ? 'talk to us' : 'Talk to us'}</a></p>}
           <Suspense fallback={<Spinner />}><Routes>
-            <Route index element={BOSS.includes(me.role) ? <Overview /> : <Navigate to={me.role === 'kitchen' ? '/app/kitchen' : '/app/floor'} replace />} />
-            {HALL.includes(me.role) && <><Route path="floor" element={<Floor />} /><Route path="bookings" element={<Bookings />} /><Route path="takeaway" element={<Takeaways />} /></>}
-            <Route path="kitchen" element={<Kitchen />} />
-            {BOSS.includes(me.role) && <><Route path="menu" element={<MenuAdmin />} /><Route path="languages" element={<Languages />} /><Route path="customers" element={<Customers />} /><Route path="replay" element={<Replay />} /><Route path="hall" element={<HallPage />} /><Route path="codes" element={<Codes />} /><Route path="website" element={<WebsitePage />} /></>}
-            {me.role === 'owner' && <><Route path="team" element={<Team />} /><Route path="settings" element={<SettingsPage />} /></>}
+            <Route index element={BOSS.includes(me.role) ? <Overview /> : <Navigate to={nav[0].to} replace />} />
+            {HALL.includes(me.role) && <><Route path="floor" element={<Floor />} /><Route path="bookings" element={<Bookings />} /><Route path="takeaway" element={<Takeaways />} /><Route path="cards" element={<Cards />} /></>}
+            {ALL.includes(me.role) && <Route path="kitchen" element={<Kitchen />} />}{me.role === 'driver' && <Route path="deliveries" element={<Driver />} />}<Route path="shifts" element={<Shifts />} />
+            {(BOSS.includes(me.role) || me.role === 'kitchen') && <Route path="stock" element={<StockPage />} />}
+            {BOSS.includes(me.role) && <><Route path="menu" element={<MenuAdmin />} /><Route path="profit" element={<Profit />} /><Route path="languages" element={<Languages />} /><Route path="customers" element={<Customers />} /><Route path="replay" element={<Replay />} /><Route path="hall" element={<HallPage />} /><Route path="codes" element={<Codes />} /><Route path="website" element={<WebsitePage />} /></>}
+            {me.role === 'owner' && <><Route path="team" element={<Team />} /><Route path="branches" element={<Branches />} /><Route path="billing" element={<BillingPage />} /><Route path="settings" element={<SettingsPage />} /></>}
             <Route path="*" element={<Problem title="Not available" text="Your login does not have access to this page."><Button kind="main" onClick={() => history.back()}>Go back</Button></Problem>} />
           </Routes></Suspense>
         </div>
         <nav className="tabbar" aria-label="Main">{small.map(n => link(n))}<button type="button" onClick={() => setMore(true)}><Icon n="more" size={22} /><span>More</span>{nav.some(n => !small.includes(n) && badge[n.to] > 0) && <em aria-label="Something is waiting">{badge['/app/takeaway']}</em>}</button></nav>
-        <Sheet open={more} onClose={() => setMore(false)} title={s.restaurant.name}><div className="more-list">{nav.filter(n => !small.includes(n)).map(n => link(n, () => setMore(false)))}<button type="button" onClick={toggle}><Icon n={sound ? 'sound' : 'mute'} size={22} />{sound ? 'Sound is on' : 'Sound is off'}</button><button type="button" onClick={onOut}><Icon n="out" size={22} />Sign out {me.name}</button></div></Sheet>
+        <Sheet open={more} onClose={() => setMore(false)} title={s.restaurant.name}><div className="more-list">{pick}{nav.filter(n => !small.includes(n)).map((n, i, l) => [heads(n, i, l), link(n, () => setMore(false))])}<button type="button" onClick={toggle}><Icon n={sound ? 'sound' : 'mute'} size={22} />{sound ? 'Sound is on' : 'Sound is off'}</button><button type="button" onClick={onOut}><Icon n="out" size={22} />Sign out {me.name}</button></div></Sheet>
       </div>
     </StaffCtx>
   )

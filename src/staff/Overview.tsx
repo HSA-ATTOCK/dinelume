@@ -8,10 +8,11 @@ import { StarShape } from '../lib/icons.tsx'
 import { Button, Empty, Spinner } from '../lib/ui.tsx'
 import { Page, useStaff } from './Staff.tsx'
 import { useLooks } from './Floor.tsx'
+import { Setup } from './Setup.tsx'
 
 interface Report {
   today: { sales: number; tips: number; orders: number; bills: number; lastWeek: number }; days: { day: string; sales: number }[]; hours: { hour: number; sales: number }[]
-  methods: { method: Method; sales: number }[]; best: { name: string; qty: number; sales: number }[]; reviews: { stars: number; text: string; created: number; name: string }[]; rating: { avg: number | null; n: number }
+  methods: { method: Method; sales: number }[]; best: { name: string; qty: number; sales: number }[]; reviews: { stars: number; text: string; created: number; name: string }[]; rating: { avg: number | null; n: number }; cards: number
 }
 const niceMax = (v: number) => { if (v <= 0) return 1; const p = 10 ** Math.floor(Math.log10(v)); return [1, 2, 3, 4, 5, 6, 8, 10].find(k => k * p >= v)! * p }
 
@@ -37,10 +38,11 @@ export default function Overview() {
   const top = Math.max(1, ...r.best.map(b => b.qty)), all = r.methods.reduce((n, m) => n + m.sales, 0), day = (d: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-GB', { ...o, timeZone: 'UTC' }).format(new Date(d + 'T12:00Z'))
   const oh = +s.restaurant.settings.open.slice(0, 2), ch = +s.restaurant.settings.close.slice(0, 2), hours = r.hours.filter(h => (h.hour >= oh && h.hour <= ch) || h.sales)
   return <Page title="Today">
+    <Setup />
     <section className="today">
       <div className="today-hall"><Hall plan={s.plan} looks={looks} locked label="Live hall" /><Link to="/app/floor" className="btn btn-soft small">Open the floor</Link></div>
       <div className="today-num"><p>Sales so far</p><strong className="num">{$(r.today.sales)}</strong>{diff !== null && <p className={diff >= 0 ? 'up' : 'down'}>{diff >= 0 ? `${diff}% up` : `${-diff}% down`} on this time last week</p>}
-        <dl><div><dt>Tables taken</dt><dd>{busy} of {s.tables.length}</dd></div><div><dt>Orders</dt><dd>{r.today.orders}</dd></div><div><dt>Open bills</dt><dd>{$(open)}</dd></div><div><dt>Average bill</dt><dd>{r.today.bills ? $(Math.round(r.today.sales / r.today.bills)) : 'None yet'}</dd></div><div><dt>Tips</dt><dd>{$(r.today.tips)}</dd></div></dl></div>
+        <dl><div><dt>Tables taken</dt><dd>{busy} of {s.tables.length}</dd></div><div><dt>Orders</dt><dd>{r.today.orders}</dd></div><div><dt>Open bills</dt><dd>{$(open)}</dd></div><div><dt>Average bill</dt><dd>{r.today.bills ? $(Math.round(r.today.sales / r.today.bills)) : 'None yet'}</dd></div><div><dt>Tips</dt><dd>{$(r.today.tips)}</dd></div>{r.cards > 0 && <div><dt>Gift cards sold</dt><dd>{$(r.cards)}</dd></div>}</dl></div>
     </section>
     <div className="two"><Columns title="Sales, last 14 days" every={3} rows={r.days.map(d => ({ key: d.day, label: day(d.day, { day: 'numeric', month: 'short' }), full: day(d.day, { weekday: 'short', day: 'numeric', month: 'short' }), v: d.sales }))} /><Columns title="Busy hours, average day" every={2} rows={hours.map(h => ({ key: String(h.hour), label: String(h.hour).padStart(2, '0'), full: `${String(h.hour).padStart(2, '0')}:00`, v: h.sales }))} /></div>
     <div className="two">

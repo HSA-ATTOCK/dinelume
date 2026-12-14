@@ -13,7 +13,7 @@ import { TablePanel } from './TablePanel.tsx'
 
 export const tableName = (s: StaffState, ids: string[]) => ids.map(i => s.plan.tables.find(t => t.id === i)?.label ?? '?').join(' + ')
 /** What to call an order's place: its table, or the name on a takeaway. */
-export const placeName = (s: StaffState, o: { visitId: string; tables: string[] }) => { const a = s.visits.find(v => v.id === o.visitId)?.takeaway; return a ? `Takeaway, ${a.name}` : `Table ${tableName(s, o.tables)}` }
+export const placeName = (s: StaffState, o: { visitId: string; tables: string[] }) => { const a = s.visits.find(v => v.id === o.visitId)?.takeaway; return a ? `${a.delivery ? 'Delivery' : 'Takeaway'}, ${a.name}` : `Table ${tableName(s, o.tables)}` }
 export function useLooks(s: StaffState): Record<string, TableLook> {
   return useMemo(() => Object.fromEntries(s.tables.map(t => {
     const v = s.visits.find(v => v.id === t.visitId), call = s.calls.find(c => c.visitId === t.visitId && c.kind !== 'bill'), ready = v?.orders.some(o => o.items.some(i => i.status === 'ready'))

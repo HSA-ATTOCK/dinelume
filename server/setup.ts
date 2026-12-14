@@ -2,9 +2,10 @@ import { BLANK_PLAN, CAFE_PLAN, SAMPLE_PLAN, type FloorPlan } from '../shared/fl
 import { MOST, TRIAL_DAYS } from '../shared/config.ts'
 import { EMPTY_SITE, type Site } from '../shared/types.ts'
 import type { Dish, Settings } from '../shared/types.ts'
-import { zonedToUtc, dayIn } from '../shared/time.ts'
+import { addDays, dayIn, mondayOf, zonedToUtc } from '../shared/time.ts'
 import { DEFAULT_SETTINGS, Fail, hashPass, id, toRestaurant, token, type Ctx } from './core.ts'
 import type { Stmt } from './db.ts'
+import { newCode } from './cards.ts'
 import { demoWords } from './demo-words.ts'
 import { acceptOrder, addDiner, menuOf, openVisit, placeOrder } from './service.ts'
 
@@ -83,19 +84,34 @@ const DEMO_SITE: Site = {
   story: 'Anaar means pomegranate. You will find it in the chaat, in the cooler and on the tree by the door.\n\nOur breads go into the clay oven when you order them. The dal has been on since morning. Come hungry, bring friends, and take the long table if there are eight of you.\n\nAnaar House is a sample restaurant.',
 }
 
+/** Ingredients of the demo: unit, how much is there, when it is low, and the price in rupees. Amounts are in thousandths. */
+const SHELF: Record<string, [string, 'kg' | 'l' | 'piece', number, number, number]> = {
+  paneer: ['Paneer', 'kg', 6400, 2000, 360], rice: ['Basmati rice', 'kg', 18500, 5000, 120], chicken: ['Chicken', 'kg', 7200, 3000, 260], lamb: ['Minced lamb', 'kg', 2600, 3000, 720], tomato: ['Tomatoes', 'kg', 9800, 4000, 45], onion: ['Onions', 'kg', 14000, 4000, 38],
+  butter: ['Butter', 'kg', 3100, 1000, 560], cream: ['Cream', 'l', 4200, 1500, 240], yoghurt: ['Yoghurt', 'kg', 6800, 2000, 80], flour: ['Wheat flour', 'kg', 22000, 6000, 48], lentils: ['Black lentils', 'kg', 5400, 2000, 130], chickpeas: ['Chickpeas', 'kg', 4300, 1500, 95],
+  mango: ['Mango pulp', 'l', 3900, 1500, 180], milk: ['Milk', 'l', 12500, 5000, 64], tea: ['Tea', 'kg', 900, 300, 520], pomegranate: ['Pomegranate juice', 'l', 1400, 1500, 210], lime: ['Limes', 'piece', 64000, 20000, 6],
+}
+const RECIPES: Record<string, Record<string, [string, number][]>> = {
+  tikka: { '': [['paneer', 180], ['yoghurt', 60], ['onion', 50]] }, chaat: { '': [['chickpeas', 80], ['yoghurt', 70], ['flour', 40], ['pomegranate', 20]] }, shorba: { '': [['tomato', 300], ['butter', 10]] },
+  makhani: { Half: [['paneer', 130], ['tomato', 180], ['butter', 25], ['cream', 40]], Full: [['paneer', 240], ['tomato', 320], ['butter', 45], ['cream', 75]] }, dal: { '': [['lentils', 110], ['butter', 30], ['cream', 40], ['tomato', 80]] },
+  biryani: { '': [['rice', 180], ['chicken', 260], ['onion', 90], ['yoghurt', 80], ['butter', 20]] }, kebab: { '': [['lamb', 260], ['onion', 60]] }, naan: { '': [['flour', 90], ['butter', 8], ['yoghurt', 15]] }, roti: { '': [['flour', 70]] },
+  lassi: { '': [['mango', 90], ['yoghurt', 150], ['milk', 60]] }, chai: { '': [['milk', 120], ['tea', 4]] }, anaar: { '': [['pomegranate', 120], ['lime', 1000]] },
+}
+
 /** Fills the demo restaurant afresh. With an age, it does nothing while the demo is younger than that. */
 export async function seedDemo(c: Ctx, olderThan = -1): Promise<string> {
   return await c.db.tx(async () => {
     const found = await c.db.get('SELECT * FROM restaurants WHERE demo=1')
     if (found && found.created >= Date.now() - olderThan) return found.id as string
     let rid = found?.id as string
-    const settings: Settings = { ...DEFAULT_SETTINGS, taxPct: 5, servicePct: 0, open: '11:00', close: '23:30', tz: 'Asia/Kolkata', wifiName: 'Anaar Guest', wifiPass: 'pomegranate', stations: ['Tandoor', 'Curry', 'Drinks'], address: '14 Lantern Lane (sample address)', phone: '', happy: { on: true, name: 'Sweet deal', from: '00:00', to: '23:59', days: [0, 1, 2, 3, 4, 5, 6], pct: 20, categories: [] }, takeawayOn: true, rewardMode: 'visits', rewardVisits: 6 }
+    const settings: Settings = { ...DEFAULT_SETTINGS, taxPct: 5, servicePct: 0, open: '11:00', close: '23:30', tz: 'Asia/Kolkata', wifiName: 'Anaar Guest', wifiPass: 'pomegranate', stations: ['Tandoor', 'Curry', 'Drinks'], address: '14 Lantern Lane (sample address)', phone: '', happy: { on: true, name: 'Sweet deal', from: '00:00', to: '23:59', days: [0, 1, 2, 3, 4, 5, 6], pct: 20, categories: [] }, takeawayOn: true, rewardMode: 'visits', rewardVisits: 6, deliveryOn: true, areas: [{ name: 'Old town', fee: 4000, min: 30000 }, { name: 'Riverside', fee: 7000, min: 50000 }], birthdayOn: true, birthdayPct: 20 }
     if (!found) {
       rid = (await createRestaurant(c, { name: 'Anaar House', ownerName: 'Meera', email: 'owner@demo.invalid', password: token(), currency: 'INR', tz: 'Asia/Kolkata', start: 'hall' })).rid
       for (const [name, role] of [['Rahul', 'waiter'], ['Sana', 'waiter'], ['Chef Imran', 'kitchen']] as const)
         await c.db.run('INSERT INTO users(id,rid,email,name,pass,role) VALUES(?,?,?,?,?,?)', id(), rid, `${id()}@demo.invalid`, name, hashPass(token()), role)
     }
-    await c.db.batch(['visits', 'bookings', 'orders', 'calls', 'payments', 'reviews', 'members', 'queue', 'dishes', 'categories'].map((t): Stmt => [`DELETE FROM ${t} WHERE rid=?`, rid]))
+    // A demo made before drivers existed has none yet.
+    if (!await c.db.get("SELECT 1 FROM users WHERE rid=? AND role='driver'", rid)) await c.db.run('INSERT INTO users(id,rid,email,name,pass,role) VALUES(?,?,?,?,?,?)', id(), rid, `${id()}@demo.invalid`, 'Ravi', hashPass(token()), 'driver')
+    await c.db.batch(['visits', 'bookings', 'orders', 'calls', 'payments', 'reviews', 'members', 'queue', 'dishes', 'categories', 'stock', 'shifts', 'clock', 'cards'].map((t): Stmt => [`DELETE FROM ${t} WHERE rid=?`, rid]))
     await syncTables(c, rid, SAMPLE_PLAN)
     // Rows are collected first and then sent together, which matters when the database is far away.
     const key: Record<string, string> = {}, rows: Stmt[] = []
@@ -150,6 +166,18 @@ export async function seedDemo(c: Ctx, olderThan = -1): Promise<string> {
       }
     }
     for (const m of regulars) if (m.visits) rows.push(['INSERT INTO members(rid,phone,name,points,stamps,visits,spent,last) VALUES(?,?,?,?,?,?,?,?)', rid, m.phone, m.name, Math.floor(m.spent / 1000) % 200, m.visits % 6, m.visits, m.spent, m.last])
+    // One guest at table 1 has a birthday today.
+    const local = dayIn(now, settings.tz); rows.push(['INSERT INTO members(rid,phone,name,points,stamps,visits,spent,last,birthday) VALUES(?,?,?,?,?,?,?,?,?)', rid, '0000000200', 'Dev', 40, 3, 3, 412000, now - 19 * 86400e3, local.slice(5)])
+    // Hours worked, the rota for this week and the next, and who is working now.
+    const team = await c.db.all("SELECT id,name,role FROM users WHERE rid=? AND role IN('waiter','kitchen','driver') ORDER BY seq", rid), since = now - 4 * 60 * MIN
+    const PLAN = [['11:00', '19:00'], ['16:00', '23:30'], ['12:00', '22:00'], ['17:00', '23:00']], works = (i: number, day: string) => (new Date(day + 'T12:00Z').getUTCDay() + i * 2) % 7 > 1
+    team.forEach((u, i) => {
+      const [from, to] = PLAN[i % 4]
+      for (let d = 13; d > 0; d--) { const day = addDays(local, -d), a = zonedToUtc(day, from, settings.tz) + Math.round(rnd() * 12 - 6) * MIN, b = zonedToUtc(day, to, settings.tz) + Math.round(rnd() * 20 - 5) * MIN; if (works(i, day) && b < since) rows.push(['INSERT INTO clock(id,rid,uid,name,started,ended) VALUES(?,?,?,?,?,?)', id(), rid, u.id, u.name, a, b]) }
+      for (let d = 0; d < 14; d++) { const day = addDays(mondayOf(local), d); if (works(i, day)) rows.push(['INSERT INTO shifts(id,rid,uid,day,starts,ends,note) VALUES(?,?,?,?,?,?,?)', id(), rid, u.id, day, from, to, i === 1 && d % 7 === 5 ? 'Terrace' : '']) }
+      if (i !== 1) rows.push(['INSERT INTO clock(id,rid,uid,name,started) VALUES(?,?,?,?,?)', id(), rid, u.id, u.name, since + i * 7 * MIN])
+    })
+    for (const [name, amount, rest, message, ago] of [['Nadia', 200000, 200000, 'Happy anniversary', 2], ['Tom', 100000, 34000, '', 16], ['Elena', 150000, 0, 'Thank you for everything', 40]] as const) rows.push(['INSERT INTO cards(id,rid,code,amount,rest,name,message,method,created,expires) VALUES(?,?,?,?,?,?,?,?,?,?)', id(), rid, newCode(), amount, rest, name, message, 'card', now - ago * 86400e3, now + 340 * 86400e3])
 
     await c.db.batch(rows.splice(0))
 
@@ -167,6 +195,7 @@ export async function seedDemo(c: Ctx, olderThan = -1): Promise<string> {
       if (state === 'served') await c.db.run("UPDATE items SET status='served',ready=? WHERE oid=?", now - 60000, oid)
     }
     const a = await sit('t1', ['Dev', 'Isha', 'Omar'], 48); await order(a.v.id, [item('biryani', 2, a.ds[0]), item('naan', 3, a.ds[1]), item('lassi', 2, a.ds[2])], 40, 'served')
+    await c.db.run("UPDATE diners SET phone='0000000200' WHERE id=?", a.ds[0])
     const b = await sit('t4', ['Kabir', 'Noor'], 22); await order(b.v.id, [item('kebab', 1, b.ds[0]), item('dal', 1, b.ds[1]), item('roti', 4, b.ds[1])], 13, 'cooking')
     const e = await sit('t7', ['Farah', 'Arjun', 'Leena', 'Vik', 'Zoya', 'Sam'], 31); await order(e.v.id, [item('tikka', 2, e.ds[0]), item('makhani', 3, e.ds[2]), item('naan', 6, e.ds[1]), item('anaar', 4, e.ds[3])], 3, 'cooking')
     const f = await sit('t8', ['Priya', 'Hamza'], 5); await order(f.v.id, [item('chaat', 2, f.ds[0]), item('chai', 2, f.ds[1])], 1, 'placed')
@@ -174,20 +203,27 @@ export async function seedDemo(c: Ctx, olderThan = -1): Promise<string> {
     await c.db.run("INSERT INTO calls(id,rid,vid,tid,kind,created) VALUES(?,?,?,?,'bill',?)", id(), rid, g.v.id, 't10', now - 70000)
     const h = await sit('t3', ['Yusuf', 'Ana'], 35); await order(h.v.id, [item('shorba', 2, h.ds[0]), item('biryani', 1, h.ds[1])], 28, 'served')
     await c.db.run("INSERT INTO calls(id,rid,vid,tid,kind,created) VALUES(?,?,?,?,'water',?)", id(), rid, h.v.id, 't3', now - 25000)
-    const book = async (t: string, name: string, party: number, inMin: number, note = '') => c.db.run("INSERT INTO bookings(id,rid,code,tid,name,phone,party,starts,ends,status,note) VALUES(?,?,?,?,?,?,?,?,?,'booked',?)", id(), rid, token().slice(0, 8), t, name, '000 000 0000', party, now + inMin * 60000, now + (inMin + 90) * 60000, note)
-    await book('t6', 'Rehan', 4, 35, 'Birthday, please add candles'); await book('t12', 'Maya', 3, 60); await book('t9', 'Joseph', 2, 150)
-    for (const [name, party, ago] of [['Anita', 2, 14], ['Faisal', 4, 9], ['Grace', 3, 2]] as const) await c.db.run("INSERT INTO queue(id,rid,code,name,phone,party,status,created) VALUES(?,?,?,?,'',?,'waiting',?)", id(), rid, token().slice(0, 16), name, party, now - ago * 60000)
+    const book = (t: string, name: string, party: number, inMin: number, note = '') => rows.push(["INSERT INTO bookings(id,rid,code,tid,name,phone,party,starts,ends,status,note) VALUES(?,?,?,?,?,?,?,?,?,'booked',?)", id(), rid, token().slice(0, 8), t, name, '000 000 0000', party, now + inMin * 60000, now + (inMin + 90) * 60000, note])
+    book('t6', 'Rehan', 4, 35, 'Birthday, please add candles'); book('t12', 'Maya', 3, 60); book('t9', 'Joseph', 2, 150)
+    for (const [name, party, ago] of [['Anita', 2, 14], ['Faisal', 4, 9], ['Grace', 3, 2]] as const) rows.push(["INSERT INTO queue(id,rid,code,name,phone,party,status,created) VALUES(?,?,?,?,'',?,'waiting',?)", id(), rid, token().slice(0, 16), name, party, now - ago * 60000])
     // Takeaway orders at each stage. Guests are made up and have no phone number.
-    const away = async (name: string, list: ReturnType<typeof item>[], inMin: number, state: 'placed' | 'cooking' | 'ready', agoMin: number) => {
+    const away = async (name: string, list: ReturnType<typeof item>[], inMin: number, state: 'placed' | 'cooking' | 'ready' | 'gone', agoMin: number, to: [string, string, number] | null = null) => {
       const vid = id()
       await c.db.run("INSERT INTO visits(id,rid,tids,guests,opened) VALUES(?,?,'[]',0,?)", vid, rid, now - agoMin * MIN)
-      await c.db.run('INSERT INTO takeaway(vid,rid,code,name,phone,pickup,asap) VALUES(?,?,?,?,?,?,?)', vid, rid, token().slice(0, 16), name, '', now + inMin * MIN, inMin < 60 ? 1 : 0)
+      await c.db.run('INSERT INTO takeaway(vid,rid,code,name,phone,pickup,asap,delivery,address,area,fee,driver,gone) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)', vid, rid, token().slice(0, 16), name, to ? '000 000 0000' : '', now + inMin * MIN, inMin < 60 ? 1 : 0, to ? 1 : 0, to?.[0] ?? '', to?.[1] ?? '', to?.[2] ?? 0, state === 'gone' ? team.find(u => u.role === 'driver')!.id : null, state === 'gone' ? now - 6 * MIN : null)
       const { oid } = await placeOrder(c, r, vid, list, false); await c.db.run('UPDATE orders SET created=? WHERE id=?', now - agoMin * MIN, oid)
       if (state !== 'placed') await acceptOrder(c, r, oid)
-      if (state === 'ready') await c.db.run("UPDATE items SET status='ready',ready=? WHERE oid=?", now - MIN, oid)
+      if (state === 'ready' || state === 'gone') await c.db.run("UPDATE items SET status='ready',ready=? WHERE oid=?", now - MIN, oid)
     }
     await away('Bilal', [item('biryani', 2), item('kulfi', 2)], 4, 'ready', 22); await away('Hana', [item('makhani', 1), item('roti', 3)], 14, 'cooking', 9)
     await away('George', [item('kebab', 2), item('naan', 4), item('lassi', 2)], 25, 'placed', 1); await away('Mina', [item('dal', 2), item('naan', 4)], 130, 'cooking', 30)
+    await away('Leo', [item('biryani', 1), item('tikka', 1), item('lassi', 2)], 18, 'ready', 26, ['7 Copper Street, second floor', 'Old town', 4000]); await away('Amira', [item('dal', 2), item('naan', 5), item('jamun', 2)], 9, 'gone', 38, ['21 Mill Walk', 'Riverside', 7000])
+    // Ingredients come last, so the orders above have not used any of them yet.
+    const shelf = Object.fromEntries(Object.keys(SHELF).map(k => [k, id()])), week = now - 2 * 86400e3
+    for (const [k, [name, unit, have, low, cost]] of Object.entries(SHELF)) rows.push(['INSERT INTO stock(id,rid,name,unit,have,low,cost,warned) VALUES(?,?,?,?,?,?,?,?)', shelf[k], rid, name, unit, have, low, cost * 100, have <= low ? now : null], ["INSERT INTO moves(rid,sid,kind,qty,who,at) VALUES(?,?,'delivery',?,'Chef Imran',?)", rid, shelf[k], have * 2, week], ["INSERT INTO moves(rid,sid,kind,qty,at) VALUES(?,?,'order',?,?)", rid, shelf[k], -Math.round(have * (have <= low ? 2.8 : 1.3)), week + 3600e3])
+    for (const [k, sizes] of Object.entries(RECIPES)) for (const [size, l] of Object.entries(sizes)) for (const [s, qty] of l) rows.push(['INSERT INTO recipes(rid,dish,size,sid,qty) VALUES(?,?,?,?,?)', rid, key[k], size, shelf[s], qty])
+    rows.push(['UPDATE dishes SET costs=? WHERE id=?', '{"":2400}', key.jamun])
+    await c.db.batch(rows)
     return rid
   })
 }

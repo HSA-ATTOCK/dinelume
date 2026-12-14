@@ -1,19 +1,22 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Dish } from '../../shared/types.ts'
 import { digits, money, toMajor, toMinor } from '../../shared/money.ts'
 import { api } from '../lib/api.ts'
 import { ART_KINDS, DishArt, DishPic } from '../lib/DishArt.tsx'
 import { Button, Empty, Field, IconButton, Sheet, shrinkPhoto, Switch, useAct } from '../lib/ui.tsx'
+import { MenuPhoto } from './MenuPhoto.tsx'
 import { Page, useStaff } from './Staff.tsx'
 
 const ALLERGENS = ['Dairy', 'Nuts', 'Gluten', 'Egg', 'Soy', 'Fish', 'Shellfish', 'Sesame', 'Mustard']
 const blank = (categoryId: string, station: string): Omit<Dish, 'id' | 'soldOut'> => ({ categoryId, name: '', description: '', price: 0, station, spice: 0, allergens: [], veg: true, sizes: [], art: { kind: 'curry', hue: 20 }, photo: null, prepMin: 12, dealDishId: null, dealPrice: null, popular: false })
 export default function MenuAdmin() {
-  const { s, menu } = useStaff(), { act, busy } = useAct(), [edit, setEdit] = useState<Partial<Dish> & Omit<Dish, 'id' | 'soldOut'> | null>(null), [sec, setSec] = useState<{ id?: string; name: string } | null>(null), cur = s.restaurant.currency
-  return <Page title="Menu" actions={<Button icon="plus" onClick={() => setSec({ name: '' })}>Add a section</Button>}>
-    {!menu.categories.length && <Empty icon="book" title="Start your menu" text="Add a section such as Starters, then fill it with dishes." />}
+  const { s, menu } = useStaff(), { act, busy } = useAct(), [edit, setEdit] = useState<Partial<Dish> & Omit<Dish, 'id' | 'soldOut'> | null>(null), [sec, setSec] = useState<{ id?: string; name: string } | null>(null), cur = s.restaurant.currency, [photo, setPhoto] = useState(false), [can, setCan] = useState(false)
+  useEffect(() => { api('/staff/menu-photo').then(x => setCan(x.on), () => {}) }, [])
+  return <Page title="Menu" actions={<>{can && <Button icon="camera" onClick={() => setPhoto(true)}>Read a paper menu</Button>}<Button icon="plus" onClick={() => setSec({ name: '' })}>Add a section</Button></>}>
+    {!menu.categories.length && <Empty icon="book" title="Start your menu" text="Add a section such as Starters, then fill it with dishes.">{can && <Button kind="main" icon="camera" onClick={() => setPhoto(true)}>Read it from a photo</Button>}</Empty>}
     {menu.categories.map(c => { const list = menu.dishes.filter(d => d.categoryId === c.id); return <section key={c.id} className="m-sec"><header className="row between wrap"><h2>{c.name}</h2><div className="row"><Button small kind="ghost" onClick={() => setSec(c)}>Rename</Button>{!list.length && <IconButton n="trash" label={`Delete ${c.name}`} onClick={() => act(() => api(`/staff/category/${c.id}/delete`, {}))} />}<Button small icon="plus" onClick={() => setEdit(blank(c.id, s.restaurant.settings.stations[0]))}>Add a dish</Button></div></header>
       <ul className="m-list">{list.map(d => <li key={d.id} className={d.soldOut ? 'out' : ''}><button type="button" onClick={() => setEdit(d)}><span className="m-art"><DishPic dish={d} /></span><span className="grow"><b>{d.name}</b><small className="dim num">{d.sizes.length ? d.sizes.map(z => `${z.name} ${money(z.price, cur)}`).join(', ') : money(d.price, cur)}, {d.station}</small></span></button><Switch on={!d.soldOut} label={d.soldOut ? 'Sold out' : 'On'} onChange={v => act(() => api('/staff/soldout', { dishId: d.id, soldOut: !v }))} /></li>)}</ul></section> })}
+    <Sheet open={photo} onClose={() => setPhoto(false)} title="Read a paper menu" wide><MenuPhoto onDone={() => setPhoto(false)} /></Sheet>
     <Sheet open={!!sec} onClose={() => setSec(null)} title={sec?.id ? 'Rename section' : 'New section'}>{sec && <form className="stack" onSubmit={async e => { e.preventDefault(); if (await act(() => api('/staff/category', { id: sec.id, name: sec.name }))) setSec(null) }}><Field label="Section name"><input required maxLength={30} value={sec.name} onChange={e => setSec({ ...sec, name: e.target.value })} /></Field><Button type="submit" kind="main" disabled={busy}>Save section</Button></form>}</Sheet>
     <Sheet open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? 'Edit dish' : 'New dish'} wide>{edit && <DishForm key={edit.id ?? 'new'} d0={edit} onDone={() => setEdit(null)} />}</Sheet>
   </Page>

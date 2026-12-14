@@ -7,6 +7,15 @@ import { Button, Field, IconButton, Segments, shrinkPhoto, Spinner, Switch, useA
 import { Page, useStaff } from './Staff.tsx'
 
 const MAX = 12
+/** The restaurant's own web address. Pointing it here takes two steps outside this app, so they are spelled out. */
+function OwnAddress() {
+  const [d, setD] = useState<{ domain: string | null; seen: number | null } | null>(null), [v, setV] = useState(''), { act, busy } = useAct()
+  useEffect(() => { api('/staff/domain').then(x => { setD(x); setV(x.domain ?? '') }, () => {}) }, [])
+  if (!d) return null
+  const save = (domain: string, ok: string) => act(async () => { const x = await api('/staff/domain', { domain }); setD(x); setV(x.domain ?? '') }, ok), root = d.domain?.replace(/^www\./, '') ?? ''
+  return <form className="settings" onSubmit={e => { e.preventDefault(); void save(v, 'Address saved') }}><section><h2>Your own web address</h2><p className="dim">If you own an address such as myrestaurant.com, your website can open there.</p><div className="row wrap" style={{ alignItems: 'end' }}><div className="grow"><Field label="Address"><input maxLength={200} placeholder="myrestaurant.com" autoCapitalize="none" value={v} onChange={e => setV(e.target.value)} /></Field></div><Button type="submit" kind="main" disabled={busy || !v.trim() || v === d.domain}>Save address</Button>{d.domain && <Button kind="ghost" disabled={busy} onClick={() => save('', 'Address removed')}>Remove</Button>}</div>
+    {d.domain && (d.seen ? <p className="up">{d.domain} is connected. Guests can open your website there.</p> : <><p>We have been told about {d.domain} and will switch it on. You do one thing: sign in where you bought it, open its DNS settings and add these two lines.</p><div className="scroll-x"><table className="t-table"><thead><tr><th scope="col">Type</th><th scope="col">Name</th><th scope="col">Value</th></tr></thead><tbody><tr><th scope="row">A</th><td>@</td><td>76.76.21.21</td></tr><tr><th scope="row">CNAME</th><td>www</td><td>cname.vercel-dns.com</td></tr></tbody></table></div><p className="dim">It can take a few hours. Email for {root} keeps working, because these lines do not touch it.</p></>)}</section></form>
+}
 export default function WebsitePage() {
   const { s, me } = useStaff(), toast = useToast(), { act, busy } = useAct(), [f, setF] = useState<Site | null>(null), [bad, setBad] = useState(''), [menu, setMenu] = useState<Menu | null>(null)
   const load = () => { setBad(''); api<Site>('/staff/site').then(setF, e => setBad(e.message)) }; useEffect(load, []); useEffect(() => { api<Menu>('/staff/menu').then(setMenu, () => {}) }, [])
@@ -30,5 +39,6 @@ export default function WebsitePage() {
       <p className="dim">The name, logo, colour, address, phone and hours come from {me.role === 'owner' ? <Link to="/app/settings">Settings</Link> : 'Settings, which the owner can change'}. Dishes and prices come from the <Link to="/app/menu">Menu</Link>.</p>
       <Button type="submit" kind="main" disabled={busy}>Save website</Button>
     </form>
+    {me.role === 'owner' && <OwnAddress />}
   </Page>
 }

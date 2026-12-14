@@ -9,7 +9,7 @@ import { Icon, StarShape, type IconName } from '../lib/icons.tsx'
 import { Avatar, Button, Empty, Field, useAct } from '../lib/ui.tsx'
 
 type Mode = 'equal' | 'mine' | 'full'
-const ICONS: Record<Method, IconName> = { cash: 'cash', card: 'card', bank: 'bank', wallet: 'wallet' }
+const ICONS: Record<Method, IconName> = { cash: 'cash', card: 'card', bank: 'bank', wallet: 'wallet', gift: 'gift' }
 const lines = (s: GuestState) => {
   const m = new Map<string, { id: string; plain: string; size: string | null; name: string; qty: number; sum: number }>()
   for (const i of s.visit.orders.filter(o => o.status === 'accepted').flatMap(o => o.items)) {
