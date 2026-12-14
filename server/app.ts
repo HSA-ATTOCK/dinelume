@@ -146,7 +146,9 @@ export function createApp(ctx: Ctx) {
       if (!t.length) throw new Fail(409, 'Every demo table is taken right now. Try the staff view.')
       return c.json({ to: '/t/' + (t.find(x => x.label === '5') ?? t[0]).qr })
     }
-    await signIn(c, (await db.get('SELECT id FROM users WHERE rid=? AND role=? ORDER BY seq', r.id, b.role))!.id)
+    const who = () => db.get('SELECT id FROM users WHERE rid=? AND role=? ORDER BY seq', r.id, b.role)
+    // A demo filled by an older version can lack somebody. Filling it again adds them.
+    await signIn(c, (await who() ?? (await seedDemo(ctx), await who()))!.id)
     return c.json({ to: { waiter: '/app/floor', kitchen: '/app/kitchen', driver: '/app/deliveries', owner: '/app' }[b.role] })
   })
 

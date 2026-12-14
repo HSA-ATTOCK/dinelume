@@ -35,7 +35,7 @@ export default function Shifts() {
 
 function Clock({ d, onDone }: { d: Rota; onDone: () => Promise<unknown> }) {
   const { s, me } = useStaff(), tz = s.restaurant.settings.tz, t = useNow(), { act, busy } = useAct(), others = d.on.filter(x => x.uid !== me.id), press = (on: boolean) => act(async () => { await api('/staff/clock', { in: on }); await onDone() }, on ? 'You are clocked in' : 'You are clocked out')
-  return <section className={`clock ${d.mine ? 'on' : ''}`}><div className="grow"><h2>{d.mine ? <>Working for <span className="num">{mmss(t - d.mine.from)}</span></> : 'You are not clocked in'}</h2><p>{d.mine ? `Since ${clockDay(d.mine.from, t, tz)}` : 'Press the button when you start, so your hours and tips are counted.'}</p>{others.length > 0 && <p>Also working: {others.map(x => `${x.name} since ${clockDay(x.from, t, tz)}`).join(', ')}</p>}</div>
+  return <section className={`clock ${d.mine ? 'on' : ''}`}><div className="grow"><h2>{d.mine ? <>Working for <span className="num">{mmss(t - d.mine.from)}</span></> : 'You are not clocked in'}</h2><p>{d.mine ? `Since ${clockDay(d.mine.from, t, tz)}` : 'Press the button when you start, so your hours and tips are counted.'}</p>{others.length > 0 && <p>{d.mine ? 'Also working' : 'Working now'}: {others.map(x => `${x.name} since ${clockDay(x.from, t, tz)}`).join(', ')}</p>}</div>
     <Button kind={d.mine ? 'soft' : 'main'} icon="clock" disabled={busy} onClick={() => press(!d.mine)}>{d.mine ? 'Clock out' : 'Clock in'}</Button></section>
 }
 

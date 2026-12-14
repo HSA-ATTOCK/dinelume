@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { Link, useParams } from 'react-router'
+import { useParams } from 'react-router'
 import { AnimatePresence, motion } from 'motion/react'
 import type { CallKind, GuestState, Menu, PublicRestaurant } from '../../shared/types.ts'
 import { BRAND } from '../../shared/config.ts'
 import { money } from '../../shared/money.ts'
 import { api, useLive } from '../lib/api.ts'
 import { brandVars } from '../lib/color.ts'
+import { MAKER } from '../lib/own.ts'
 import { chime } from '../lib/sound.ts'
 import { LangPick, LangProvider, say, useLang } from '../lib/lang.tsx'
 import type { Word } from '../lib/words.ts'
@@ -15,6 +16,7 @@ import { MenuTab } from './MenuTab.tsx'
 import { CartSheet, OrderTab } from './OrderTab.tsx'
 import { PlayTab, Rewards } from './PlayTab.tsx'
 import { BillTab, Finished } from './BillTab.tsx'
+import { keepUsual, usualOf } from './usual.ts'
 import './guest.css'
 
 interface TableInfo { restaurant: PublicRestaurant; label: string; seats: number; blocked: boolean; joined: boolean; diners: { name: string; color: string }[] }
@@ -52,7 +54,7 @@ function Join({ info, qr, onJoin, onOld }: { info: TableInfo; qr: string; onJoin
           <Button type="submit" kind="main" wide disabled={busy || !name.trim()}>{t('Sit down')}</Button>
         </form>}
         {past && <Button kind="ghost" wide icon="bill" onClick={onOld}>{t('See your last receipt')}</Button>}
-        <small>Powered by <Link to="/">{BRAND}</Link></small>
+        <small>Powered by <a href={MAKER}>{BRAND}</a></small>
       </div>
     </main>
   )
@@ -82,7 +84,7 @@ function Seated({ onLeave }: { onLeave: () => void }) {
         <button type="button" className={`call-btn ${asked ? 'on' : ''}`} onClick={() => setCall(true)}><Icon n="bell" /><span>{t(asked ? (asked.assignedName ? 'Coming' : 'Called') : 'Call')}</span></button>
       </header>
       <main className="guest-main">
-        {tab === 'menu' && <>{s.rewards.redeemable && <Rewards s={s} menu={menu} brief />}<MenuTab menu={menu} cur={s.restaurant.currency} happy={s.happy} count={id => s.cart.filter(c => c.dishId === id).reduce((n, c) => n + c.qty, 0)} onAdd={async list => { for (const { dish, ...a } of list) await api('/guest/cart', { ...a, dishId: dish.id }) }} /></>}
+        {tab === 'menu' && <>{s.rewards.redeemable && <Rewards s={s} menu={menu} brief />}<MenuTab menu={menu} cur={s.restaurant.currency} happy={s.happy} usual={s.cart.some(c => c.dinerId === s.me.id) ? [] : usualOf(s.restaurant.slug, s.visit.id, menu)} count={id => s.cart.filter(c => c.dishId === id).reduce((n, c) => n + c.qty, 0)} onAdd={async list => { for (const { dish, ...a } of list) await api('/guest/cart', { ...a, dishId: dish.id }) }} /></>}
         {tab === 'order' && <OrderTab s={s} menu={menu} onMenu={() => setTab('menu')} onPlay={() => setTab('play')} />}
         {tab === 'play' && <PlayTab s={s} menu={menu} />}
         {tab === 'bill' && <BillTab s={s} menu={menu} onMenu={() => setTab('menu')} />}
@@ -91,7 +93,7 @@ function Seated({ onLeave }: { onLeave: () => void }) {
         <AnimatePresence>{count > 0 && <motion.button type="button" className="cart-bar" onClick={() => setCart(true)} initial={{ y: 80 }} animate={{ y: 0 }} exit={{ y: 80, opacity: 0 }} transition={{ type: 'spring', damping: 24, stiffness: 300 }}><motion.b key={count} initial={{ scale: 1.6 }} animate={{ scale: 1 }}>{count}</motion.b><span>{t('See your order')}</span><strong className="num">{money(total, s.restaurant.currency)}</strong></motion.button>}</AnimatePresence>
         <nav aria-label="Main">{TABS.map(([k, i, n]) => <button type="button" key={k} aria-current={tab === k ? 'page' : undefined} onClick={() => { setTab(k); scrollTo(0, 0) }}>{tab === k && <motion.i layoutId="tab" className="tab-lamp" />}<Icon n={i} size={23} /><span>{t(n)}</span>{k === 'order' && cooking && <em aria-label="In progress" />}</button>)}</nav>
       </div>
-      <CartSheet open={cart} onClose={() => setCart(false)} s={s} menu={menu} onSent={() => { setCart(false); setTab('order'); scrollTo(0, 0) }} />
+      <CartSheet open={cart} onClose={() => setCart(false)} s={s} menu={menu} onSent={() => { keepUsual(s.restaurant.slug, s.visit.id, s.cart.filter(c => c.dinerId === s.me.id)); setCart(false); setTab('order'); scrollTo(0, 0) }} />
       <CallSheet open={call} onClose={() => setCall(false)} s={s} />
     </div>
   )

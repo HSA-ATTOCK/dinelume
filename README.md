@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:8787. Use **Try the live demo** to enter as a guest, waiter, kitchen or owner.
+Open http://localhost:8787. Use **Try the live demo** to enter as a guest, waiter, kitchen, driver or owner.
 
 For real use:
 
@@ -65,6 +65,42 @@ To add a dish: describe it in `src/food/dishes.js`, add any new ingredient to `s
 - **Rewards:** choose stamps for visits or points for spending under **Settings**. **Customers** lists everyone who joined, and you can delete anyone from it.
 - **Replay:** **Replay** plays any past day in the 3D hall and lists the slowest moments. It uses the current hall map.
 
+## Stock, profit and menu photos
+
+- **Menu from a photo:** on **Menu**, choose **Read a paper menu**. It lists the dishes and prices it found, and nothing is saved until you have checked them. It needs `ANTHROPIC_API_KEY`, and each photo costs a little on that account. Without the key the button is hidden.
+- **Stock:** add ingredients, then say how much each dish uses under **Recipes**. Every accepted order takes its ingredients away. You get a warning at the level you chose, and a dish sells out by itself when there is not enough left for one more.
+- **Profit:** shows what each dish costs and what you keep. Only ingredients are taken off, not wages, rent or tax.
+
+## Kitchen printer
+
+On **Kitchen**, open the printer settings on the device the printer is connected to and turn printing on. Each accepted order prints once. Chrome shows its print window every time unless it is started with `--kiosk-printing`, which prints straight to the default printer. Keep the kitchen screen open on that device.
+
+## Staff, tips and branches
+
+- **Shifts:** plan the week, clock in and out, and see hours and tips per person. Tips go to everyone who was clocked in when the guest paid, or to whoever took the payment. Choose under **Settings**.
+- **Branches:** an owner can add more restaurants under **Branches** and switch between them with the same login. Each branch has its own menu, staff and stock, and waits for your approval like a new signup.
+
+## Delivery
+
+Turn it on under **Settings** and add the areas you reach, each with a fee and a smallest order. Guests choose between collecting and delivery on the same order page. Give each driver a login on **Team**. They see only **Deliveries** and **Shifts**. Guests pay the driver.
+
+## Gift cards, birthdays and Google reviews
+
+- **Gift cards:** staff take the payment and sell the card under **Gift cards**. The code can be printed or emailed. Guests can use it at the table, and it keeps what is left.
+- **Birthdays:** guests tell their birthday once, on their phone. In that week a waiter sees a note on the table and can take the discount off. Guests who left an email get one message before the day, with a link to stop it.
+- **Google reviews:** paste your review link under **Settings**. Every guest sees it after the meal, whatever they thought of it, because Google does not allow asking only the happy ones.
+- **Order again and allergies:** both are remembered on the guest's own phone, not on the server.
+
+## A restaurant's own web address
+
+1. The owner types the address on **Website** and adds the two DNS lines shown there where they bought it.
+2. You see the request in your admin panel. In Vercel, add the same address under **Settings, Domains** of this project.
+3. Open the address once. Their website appears there, and your panel and theirs both show it as connected. Their website must be turned on.
+
+## Charging restaurants
+
+In your admin panel, set a monthly price for a restaurant and when the next invoice is due. Invoices and reminders are then sent by themselves. Under **How restaurants pay you**, add your bank details or a payment link. The money does not pass through this app, so press **Paid** when it has arrived.
+
 ## Emails
 
 | Who | When |
@@ -72,12 +108,14 @@ To add a dish: describe it in `src/food/dishes.js`, add any new ingredient to `s
 | You, the admin | New signup, message from the home page, a trial with 3 days left |
 | Owner | Signup received, approved or declined, account added, active or paused, trial longer, ending or ended |
 | Owner, or the address under **Settings** | New or cancelled booking, new or cancelled takeaway order, rating of 3 stars or fewer |
+| Owner, every morning | Yesterday's sales, best dishes, busiest hour, low ratings and low stock |
+| Owner | Invoice and payment reminders |
 | Team | New login, forgotten password, password changed |
-| Guest who leaves an address | Booking confirmed, reminder, cancelled. Takeaway received, confirmed, declined, ready, receipt. Table ready. Receipt for a table. |
+| Guest who leaves an address | Booking confirmed, reminder, cancelled. Takeaway received, confirmed, declined, ready, receipt. Table ready. Receipt for a table. Gift card. Birthday offer. |
 
 To turn emails on with Gmail: switch on 2-Step Verification, make an [app password](https://myaccount.google.com/apppasswords), and set `MAIL_USER` to the address and `MAIL_PASSWORD` to the app password. Then open your admin page and press **Send me a test**. Gmail limits how many emails an account can send in a day. For more, use any mail service that offers SMTP and also set `MAIL_HOST`, `MAIL_PORT` (465 by default) and `MAIL_FROM`.
 
-Emails are queued in the database, so a mail problem never blocks a booking or an order. Failed ones are tried again, and the admin page shows why. Booking reminders and trial notices go out once a day at 05:00 UTC on Vercel (`crons` in `scripts/vercel.mjs`), and hourly on your own server. Set `CRON_SECRET` if only Vercel should be able to start that round. The demo restaurant never emails anybody.
+Emails are queued in the database, so a mail problem never blocks a booking or an order. Failed ones are tried again, and the admin page shows why. Summaries, birthday offers, invoices, booking reminders and trial notices go out once a day at 05:00 UTC on Vercel (`crons` in `scripts/vercel.mjs`), and hourly on your own server. Set `CRON_SECRET` if only Vercel should be able to start that round. The demo restaurant never emails anybody.
 
 The wording is in `server/letters.ts`.
 
@@ -95,6 +133,7 @@ All data and photos live in a [Supabase](https://supabase.com) database. Vercel 
 | `DATABASE_URL` | The Supabase address from step 1. Required. `POSTGRES_URL`, the name Supabase's own Vercel connection uses, works too. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Your admin login, 8 characters or more. Read only while no admin login exists. |
 | `MAIL_USER`, `MAIL_PASSWORD` | The mailbox that sends emails, see **Emails**. Without them everything else works and no email is sent. |
+| `ANTHROPIC_API_KEY` | Reads menus from photos. Make one at [platform.claude.com](https://platform.claude.com). Without it only that button is hidden. |
 | `DEMO=off` | Turns the public demo off |
 
 The app runs in Seoul (`icn1` in `scripts/vercel.mjs`), next to a Supabase project in `ap-northeast-2`. Keep the two close together, or every page gets slower.
@@ -114,6 +153,7 @@ Any computer that keeps running and has a permanent disk works too, with `npm ru
 | `DATA_DIR` | Folder for the built-in database, including photos. Stop the app, then back this up. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Your admin login, read on first start |
 | `MAIL_USER`, `MAIL_PASSWORD` | The mailbox that sends emails, see **Emails**. Without them everything else works and no email is sent. |
+| `ANTHROPIC_API_KEY` | Reads menus from photos. Without it only that button is hidden. |
 | `SITE_URL` | The address links in emails start with, such as `https://example.com`. Required for emails. |
 | `SECURE_COOKIES=1` | Set this when serving over HTTPS |
 | `TRUST_PROXY=1` | Set this behind a proxy such as nginx or Caddy |
@@ -123,10 +163,8 @@ Print table codes only after the site has its final address, because the address
 
 ## Not included yet
 
-- Separate web addresses for restaurants, such as `restaurant-a.com`.
-- Charging cards online. Guests ask to pay and staff record the payment.
-- Charging restaurants for their subscription. You mark them active or paused.
-- Sending text messages.
+- Charging cards online, for guests and for restaurants. Guests ask to pay and staff record it, and you mark invoices as paid.
+- Sending text or WhatsApp messages.
 
 ## Tests
 

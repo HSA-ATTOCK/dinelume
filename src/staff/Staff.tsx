@@ -1,5 +1,5 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useState, type ReactNode } from 'react'
-import { Navigate, NavLink, Route, Routes, useNavigate } from 'react-router'
+import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { ROLE_LABEL, type Me, type Menu, type Role, type StaffState } from '../../shared/types.ts'
 import { api, useLive } from '../lib/api.ts'
 import { brandVars } from '../lib/color.ts'
@@ -58,6 +58,9 @@ function Shell({ me, refreshMe, onOut }: { me: Me; refreshMe: () => void; onOut:
     if (k === 'call' || k === 'pay') { if (me.role !== 'kitchen') chime('call') } else if (k === 'queue') { if (me.role !== 'kitchen') chime('order') } else if (k === 'order') chime('order'); else if (k === 'ready' && me.role !== 'kitchen') chime('ready')
   })
   const [sound, setS] = useState(soundOn), [more, setMore] = useState(false), nav = NAV.filter(n => n.roles.includes(me.role)), small = nav.length > 5 ? nav.slice(0, 4) : nav
+  const { pathname } = useLocation()
+  // The menu is longer than most screens, so keep the page you are on in sight.
+  useEffect(() => { document.querySelector('.side a.active')?.scrollIntoView({ block: 'nearest' }) }, [pathname, !s])
   if (error?.status === 401) return <Navigate to="/login" replace />
   if (!s || !menu) return <div style={{ height: '100dvh' }}><Spinner text={online ? 'Opening the restaurant' : 'Waiting for a connection'} /></div>
   const alerts = s.calls.filter(c => !c.assignedTo).length + s.visits.filter(v => !v.takeaway).reduce((n, v) => n + v.orders.filter(o => o.status === 'placed').length + v.payments.filter(p => p.status === 'pending').length, 0)

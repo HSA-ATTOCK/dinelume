@@ -9,7 +9,7 @@ import { Avatar, Button, Field, IconButton, useAct, useToast } from '../lib/ui.t
 
 interface Q { total: number; done: number; next: { q: string; options: string[] } | null }
 export function PlayTab({ s, menu }: { s: GuestState; menu: Menu }) {
-  return <div className="play"><Quiz s={s} /><Rewards s={s} menu={menu} />{s.wifi && <Wifi {...s.wifi} />}</div>
+  return <div className="play"><Quiz s={s} /><Rewards s={s} menu={menu} /><Birthday s={s} />{s.wifi && <Wifi {...s.wifi} />}</div>
 }
 function Quiz({ s }: { s: GuestState }) {
   const [q, setQ] = useState<Q | null>(null), [pick, setPick] = useState<{ i: number; answer: number } | null>(null), { act, busy } = useAct()
@@ -42,6 +42,22 @@ export function Rewards({ s, menu, brief }: { s: GuestState; menu: Menu; brief?:
       <Field label={t('Phone number')} hint={t('Used only for your rewards at this restaurant.')}><input type="tel" required minLength={7} value={phone} onChange={e => setPhone(e.target.value)} autoComplete="tel" /></Field><Button type="submit" kind="main" icon="gift" disabled={busy}>{t('Start collecting')}</Button>
     </form> : r.redeemable ? <Button kind="main" icon="gift" wide disabled={busy} onClick={redeem}>{t('Get it now')}</Button> : <p className="dim">{t('Collecting on {phone}. This meal is added when you pay.', { phone: r.phone! })}</p>}
   </section>
+}
+/** The birthday offer: told once, then ready in that week. Staff take the discount off the bill. */
+export function Birthday({ s }: { s: GuestState }) {
+  const b = s.birthday, { act, busy } = useAct(), { t, lang } = useLang(), [v, set] = useState({ phone: '', month: 1, day: 1, email: '' })
+  if (!b) return null
+  if (b.on) return <motion.section className="bday on" initial={{ scale: 0.94, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}><Icon n="gift" size={34} /><div><h2>{t('Happy birthday!')}</h2><p>{t('You get {n}% off today. Show this to your waiter before you pay.', { n: b.pct })}</p></div></motion.section>
+  if (b.known) return <section className="bday"><Icon n="gift" size={28} /><p>{t('We have your birthday. Come that week for {n}% off.', { n: b.pct })}</p></section>
+  const months = new Intl.DateTimeFormat(`${lang === 'en' ? 'en-GB' : lang}-u-nu-latn-ca-gregory`, { month: 'long', timeZone: 'UTC' }), last = new Date(Date.UTC(2024, v.month, 0)).getUTCDate(), two = (n: number) => String(n).padStart(2, '0')
+  const save = (e: FormEvent) => { e.preventDefault(); void act(() => api('/guest/birthday', { phone: s.rewards.phone ?? v.phone, birthday: `${two(v.month)}-${two(Math.min(v.day, last))}`, email: v.email }), t('Birthday saved')) }
+  return <details className="bday-ask"><summary><Icon n="gift" size={28} /><h2>{t('Get {n}% off on your birthday', { n: b.pct })}</h2></summary><form className="stack" onSubmit={save}>
+    <p className="dim">{t('Tell us the day once. We do not ask for the year.')}</p>
+    <div className="row"><Field label={t('Day')}><select value={Math.min(v.day, last)} onChange={e => set({ ...v, day: +e.target.value })}>{Array.from({ length: last }, (_, i) => <option key={i}>{i + 1}</option>)}</select></Field><Field label={t('Month')}><select value={v.month} onChange={e => set({ ...v, month: +e.target.value })}>{Array.from({ length: 12 }, (_, i) => <option key={i} value={i + 1}>{months.format(Date.UTC(2024, i, 1))}</option>)}</select></Field></div>
+    {!s.rewards.phone && <Field label={t('Phone number')} hint={t('Used only for your rewards at this restaurant.')}><input type="tel" dir="ltr" required minLength={7} value={v.phone} onChange={e => set({ ...v, phone: e.target.value })} autoComplete="tel" /></Field>}
+    {s.restaurant.emails && <Field label={t('Email (optional)')} hint={t('We email you before your birthday. You can stop it at any time.')}><input type="email" dir="ltr" maxLength={120} value={v.email} onChange={e => set({ ...v, email: e.target.value })} autoComplete="email" /></Field>}
+    <Button type="submit" kind="main" disabled={busy}>{t('Save my birthday')}</Button>
+  </form></details>
 }
 function Wifi({ name, pass }: { name: string; pass: string }) {
   const toast = useToast(), { t } = useLang()
