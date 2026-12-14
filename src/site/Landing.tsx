@@ -5,6 +5,7 @@ import { BRAND, TRIAL_DAYS } from '../../shared/config.ts'
 import { SAMPLE_PLAN, type FloorPlan } from '../../shared/floor.ts'
 import { money } from '../../shared/money.ts'
 import { TONE_LABEL, type Tone } from '../../shared/types.ts'
+import { FoodShow } from '../food/FoodShow.tsx'
 import { Hall, type TableLook } from '../hall/Hall.tsx'
 import { Plan2D } from '../hall/Plan2D.tsx'
 import { DishArt } from '../lib/DishArt.tsx'
@@ -34,6 +35,7 @@ const STEPS: { name: string; text: string; screen: ReactNode }[] = [
   { name: 'Split and pay', text: 'Split evenly, pay for your own dishes, or cover the table. Tips are added before the waiter arrives with the right change.', screen: <div className="ph-center"><h4 className="num">{money(120000, 'INR')}</h4><div className="row">{([['Aman', '#ff6a3d'], ['Riya', '#5b7cff']] as const).map(([n, c]) => <div className="ph-half" key={n}><Avatar name={n} color={c} /><b>{money(60000, 'INR')}</b></div>)}</div><p>Split evenly between two</p></div> },
   { name: 'Leave a review', text: 'One tap, while the meal is still fresh. You see it straight away next to your sales.', screen: <div className="ph-center"><div className="row ph-stars">{[1, 2, 3, 4, 5].map(i => <StarShape key={i} size={36} />)}</div><h4>How was your meal?</h4></div> },
 ]
+const FOOD = [['biryani', 'Biryani', 'Hyderabadi Biryani', 'Saffron rice, chicken and fried onion', 380], ['makhani', 'Makhani', 'Paneer Makhani', 'Paneer in a slow tomato and butter gravy', 320], ['burger', 'Burger', 'House Burger', 'Grilled patty, melted cheese and pickles', 290]].map(([scene, word, name, text, p]) => ({ scene, word, name, text, price: money(+p * 100, 'INR') }) as { scene: string; word: string; name: string; text: string; price: string })
 const TICKETS = [['5', '2:14', 'ok', ['4 Garlic Naan', '1 Paneer Tikka']], ['7', '9:40', 'soon', ['3 Paneer Makhani', '1 Dal Makhani']], ['1', '16:05', 'late', ['2 Hyderabadi Biryani']]] as const
 
 const ROOM = Object.fromEntries(SAMPLE_PLAN.tables.map(t => [t.id, { tone: 'cooking' } as TableLook]))
@@ -58,6 +60,9 @@ export default function Landing() {
       </section>
 
       <Film />
+
+      <section className="food-intro"><h2>Your food opens your website</h2><p>Guests see your own dishes first, bursting with what goes into them. Give us your food list and we set it up for you.</p></section>
+      <FoodShow items={FOOD} label="Sample food animations" />
 
       <section id="dinner" className="dinner">
         <div>

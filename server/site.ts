@@ -8,7 +8,7 @@ import { pub, type Kit } from './app.ts'
 
 const photo = upload.unwrap(), blank = z.literal('')
 export const siteSchema = z.object({
-  on: z.boolean(), theme: z.enum(['dark', 'light']), headline: str(80), story: str(1500), hero: upload, photos: z.array(photo).max(12), hoursNote: str(120),
+  on: z.boolean(), food: z.boolean().default(true), theme: z.enum(['dark', 'light']), headline: str(80), story: str(1500), hero: upload, photos: z.array(photo).max(12), hoursNote: str(120),
   email: blank.or(email),
   whatsapp: str(30).transform(s => s.replace(/\D/g, '')).pipe(z.string().regex(/^(\d{7,15})?$/, 'Enter the WhatsApp number with its country code.')),
   instagram: str(120).transform(s => s.replace(/^(https?:\/\/)?(www\.)?instagram\.com\//i, '').replace(/^@/, '').replace(/[/?].*$/, '')).pipe(z.string().regex(/^[\w.]{0,30}$/, 'Enter your Instagram name, such as my.restaurant.')),

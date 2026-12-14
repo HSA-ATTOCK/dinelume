@@ -4,7 +4,9 @@ import { motion } from 'motion/react'
 import { BRAND } from '../../shared/config.ts'
 import { money } from '../../shared/money.ts'
 import { allDay, dayList, happyWhat } from '../../shared/hours.ts'
+import { showOf } from '../../shared/scenes.ts'
 import type { SiteDish, SitePage } from '../../shared/types.ts'
+import { FoodShow } from '../food/FoodShow.tsx'
 import { Spice } from '../guest/MenuTab.tsx'
 import { Hall, type TableLook } from '../hall/Hall.tsx'
 import { api } from '../lib/api.ts'
@@ -15,22 +17,26 @@ import './public.css'
 
 /** A restaurant's own website. Everything on it comes from its menu, hall map, settings and website page. */
 export default function Public() {
-  const { slug = '' } = useParams(), [p, setP] = useState<SitePage | null>(null), [bad, setBad] = useState(''), [open, setOpen] = useState<string | null>(null)
+  const { slug = '' } = useParams(), [p, setP] = useState<SitePage | null>(null), [bad, setBad] = useState(''), [open, setOpen] = useState<string | null>(null), [flat, setFlat] = useState(false)
   useEffect(() => { setP(null); setBad(''); api<SitePage>('/site/' + slug).then(setP, e => setBad(e.message)) }, [slug])
   useEffect(() => { if (p) document.title = p.restaurant.name }, [p])
   const looks = useMemo(() => Object.fromEntries((p?.plan.tables ?? []).map(t => [t.id, { tone: 'cooking' } as TableLook])), [p])
+  const show = useMemo(() => { const l = p?.site.food ? showOf(p.dishes) : []; return l.length > 1 ? l.map(({ dish: d, scene }) => ({ scene: scene.id, word: scene.word, name: d.name, text: d.description, price: money(d.sizes[0]?.price ?? d.price, p!.restaurant.currency) })) : [] }, [p])
   if (bad) return <Problem title="This website is not available" text={bad} />
   if (!p) return <div style={{ height: '100dvh' }}><Spinner /></div>
   const { restaurant: r, site: s } = p, cur = r.currency, book = '/book/' + r.slug, bookable = p.plan.tables.length > 0
   const price = (d: SiteDish) => d.sizes.length ? d.sizes.map(z => `${z.name} ${money(z.price, cur)}`).join(', ') : money(d.price, cur)
   const stars = p.dishes.filter(d => d.popular).slice(0, 4), sections = p.categories.map(c => ({ ...c, list: p.dishes.filter(d => d.categoryId === c.id) })).filter(c => c.list.length)
   const name = r.logo ? <img src={r.logo} alt={r.name} /> : <span>{r.name}</span>
+  const food = show.length > 0 && !flat
+  const nav = <nav className="pub-nav" aria-label="Main"><a href="#top" className="pub-name">{name}</a><div>{sections.length > 0 && <a href="#menu">Menu</a>}{s.photos.length > 0 && <a href="#photos">Photos</a>}<a href="#visit">Visit</a></div></nav>
   return <div className={`pub ${s.theme === 'light' ? 'light' : ''}`} style={brandVars(r.color)}>
     {p.preview && <p className="pub-preview">Only you can see this page. Turn it on under Website in your app.</p>}
+    {food && <FoodShow id="top" items={show} label="From our menu" onFail={() => setFlat(true)} action={bookable ? <Link className="btn btn-main" to={book}>Book a table</Link> : r.takeawayOn ? <Link className="btn btn-main" to={'/order/' + r.slug}>Order takeaway</Link> : undefined}>{nav}</FoodShow>}
     <header className={`pub-hero ${s.hero ? 'photo' : ''}`}>
       {s.hero ? <motion.img className="pub-photo" src={s.hero} alt="" initial={{ scale: 1.08 }} animate={{ scale: 1 }} transition={{ duration: 2.4, ease: 'easeOut' }} /> : bookable && <div className="pub-hall"><Hall plan={p.plan} looks={looks} brand={r.color} locked spin label={`The hall at ${r.name}`} /></div>}
-      <nav aria-label="Main"><a href="#top" className="pub-name">{name}</a><div>{sections.length > 0 && <a href="#menu">Menu</a>}{s.photos.length > 0 && <a href="#photos">Photos</a>}<a href="#visit">Visit</a></div></nav>
-      <div className="pub-lead" id="top"><h1>{s.headline || r.tagline || r.name}</h1>{s.headline && r.tagline && <p>{r.tagline}</p>}<div className="row wrap">{bookable && <Link className="btn btn-main" to={book}>Book a table</Link>}{r.takeawayOn && sections.length > 0 && <Link className="btn btn-soft" to={'/order/' + r.slug}>Order takeaway</Link>}{sections.length > 0 && <a className="btn btn-soft" href="#menu">See the menu</a>}</div></div>
+      {food ? <span /> : nav}
+      <div className="pub-lead" id={food ? undefined : 'top'}><h1>{s.headline || r.tagline || r.name}</h1>{s.headline && r.tagline && <p>{r.tagline}</p>}<div className="row wrap">{bookable && <Link className="btn btn-main" to={book}>Book a table</Link>}{r.takeawayOn && sections.length > 0 && <Link className="btn btn-soft" to={'/order/' + r.slug}>Order takeaway</Link>}{sections.length > 0 && <a className="btn btn-soft" href="#menu">See the menu</a>}</div></div>
     </header>
     <main>
       {s.story && <section className="pub-story"><h2>About {r.name}</h2><div>{s.story.split(/\n\s*\n/).map((t, i) => <p key={i}>{t}</p>)}</div></section>}

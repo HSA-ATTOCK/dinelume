@@ -136,3 +136,4 @@
 .asks { display: grid; gap: 10px; } .asks li { background: var(--panel); border-radius: 18px; padding: 16px 20px; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center; } .ask-text { margin-top: 8px; white-space: pre-line; overflow-wrap: anywhere; }
 @media (max-width: 700px) { .asks li { grid-template-columns: 1fr; } }
 .ask-links { display: flex; flex-wrap: wrap; gap: 0 18px; } .ask-links a { padding: 10px 0; overflow-wrap: anywhere; } .declined summary { padding: 12px 0; cursor: pointer; font-weight: 600; }
+.site .food-intro { background: #150c14; display: grid; gap: 16px; padding-bottom: clamp(24px, 4vw, 48px); } .food-intro p { color: var(--dim); font-size: 1.15rem; max-width: 52ch; }

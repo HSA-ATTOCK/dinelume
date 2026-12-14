@@ -1,0 +1,26 @@
+@property --t { syntax: '<color>'; inherits: true; initial-value: #7a3d0c; }
+.food.food { position: relative; height: calc(100svh + (var(--n) - 1) * 85svh); padding: 0; color: #fff6ea; background: #150c14; transition: --t .9s; --side: clamp(20px, 5vw, 76px); }
+.food-stage { position: sticky; top: 0; height: 100svh; min-height: 380px; overflow: hidden; }
+.food-glow { position: absolute; inset: 0; background: radial-gradient(60% 62% at 50% 44%, var(--t), color-mix(in oklab, var(--t) 38%, #150c14) 46%, #150c14 100%); }
+.food-canvas, .food-canvas canvas { position: absolute; inset: 0; width: 100%; height: 100%; } .food-canvas { opacity: 0; transition: opacity .5s; } .food.on .food-canvas { opacity: 1; }
+.food-info { position: absolute; z-index: 2; left: var(--side); top: clamp(96px, 17vh, 170px); width: min(250px, 24vw); pointer-events: none; }
+.food .food-info h2 { font: 600 clamp(1.25rem, 2vw, 1.75rem)/1.15 var(--display); letter-spacing: -.02em; text-wrap: balance; color: inherit; }
+.food .food-info p { margin-top: 12px; color: #fff6eacc; font-size: 1rem; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.food-info strong { display: block; margin-top: 16px; font: 700 1.35rem/1 var(--display); color: var(--g); }
+.food-info > * { animation: food-in .6s .35s both cubic-bezier(.2, .8, .2, 1); }
+@keyframes food-in { from { opacity: 0; translate: 0 22px; } }
+.food-list { position: absolute; z-index: 3; right: clamp(8px, 3vw, 44px); top: clamp(96px, 17vh, 170px); display: grid; justify-items: end; }
+.food-list button, .food-foot button { min-height: 44px; padding: 0 12px; color: inherit; font-weight: 500; font-size: .92rem; } .food-list button { opacity: .66; transition: opacity .2s; } .food-list button:hover { opacity: 1; }
+.food-list [aria-current] { opacity: 1; font-weight: 700; color: var(--g); }
+.food-word { position: absolute; z-index: 2; left: 50%; bottom: clamp(62px, 9vh, 92px); translate: -50% 0; white-space: nowrap; font: 800 100px/1.02 var(--display); letter-spacing: -.045em; pointer-events: none; filter: drop-shadow(0 8px 26px #0007); }
+.food-word span { display: inline-block; overflow: clip; padding: .02em .02em .2em; margin-bottom: -.2em; }
+.food-word i { display: inline-block; font-style: normal; padding: 0 .03em .2em 0; margin-bottom: -.2em; background: linear-gradient(#fffdf8 30%, color-mix(in oklab, var(--g) 55%, #fff) 80%); background-clip: text; -webkit-background-clip: text; color: transparent; animation: food-rise .8s calc(.15s + var(--i) * .045s) both cubic-bezier(.16, 1, .3, 1); }
+@keyframes food-rise { from { transform: translateY(125%); } }
+.food-foot { position: absolute; z-index: 3; inset: auto 0 0; padding: 8px var(--side) calc(12px + env(safe-area-inset-bottom)); display: flex; justify-content: space-between; align-items: center; gap: 12px; pointer-events: none; } .food-foot > * { pointer-events: auto; } .food-foot > span { color: #fff6eacc; font-size: .92rem; } .food-foot button { margin-right: -12px; font-weight: 600; }
+.food :focus-visible { outline: 3px solid var(--g); outline-offset: 2px; }
+@media (max-width: 760px), (max-aspect-ratio: 1/1) {
+  .food-info { top: 80px; width: auto; right: var(--side); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: baseline; } .food-info strong { margin: 0; grid-row: 1; grid-column: 2; font-size: 1.2rem; } .food .food-info p { grid-column: 1 / -1; margin: 0; font-size: .95rem; line-height: 1.35; -webkit-line-clamp: 2; }
+  .food-list { top: auto; bottom: 68px; left: 0; right: 0; display: flex; justify-content: center; } .food-list button { min-width: 30px; padding: 0; position: relative; } .food-list span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .food-list button::after { content: ''; position: absolute; inset: 18px 11px; border-radius: 9px; background: currentColor; } .food-list [aria-current]::after { inset: 18px 4px; }
+  .food-word { bottom: 114px; }
+}
+@media (prefers-reduced-motion: reduce) { .food, .food * { animation: none !important; transition: none !important; } }

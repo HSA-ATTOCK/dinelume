@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { DISHES } from '../src/food/dishes.js'
+import { sceneFor, showOf } from '../shared/scenes.ts'
 import { chairs, homography, SAMPLE_PLAN } from '../shared/floor.ts'
 import { computeBill, money, splitEven } from '../shared/money.ts'
 import { momentAt, slowMoments, type ReplayDay } from '../shared/replay.ts'
@@ -36,6 +38,21 @@ describe('time', () => {
     }
     expect(mmss(3725000)).toBe('1:02:05')
   })
+})
+
+describe('food animations', () => {
+  const f = (name: string, veg = true, description = '') => sceneFor({ name, veg, description })?.id ?? null
+  it('never shows meat for a vegetarian dish, or the wrong food', () => {
+    expect([f('Veg Biryani'), f('Paneer Biryani', false), f('Hyderabadi Biryani', false, 'Saffron rice, chicken'), f('Chicken Biryani'), f('Mutton Biryani', false), f('Prawn Biryani', false), f('Egg Biryani', false)]).toEqual(['biryaniVeg', 'biryaniVeg', 'biryani', 'biryani', 'biryaniMeat', null, null])
+    expect([f('Veggie Burger'), f('Aloo Burger', false), f('Chicken Burger', false), f('Beef Burger', false), f('Fish Burger', false)]).toEqual(['burgerGold', 'burgerGold', 'burgerGold', 'burger', null])
+    expect([f('Margherita Pizza'), f('Farmhouse Pizza'), f('Pepperoni Pizza', false), f('Chicken Pizza', false)]).toEqual(['pizzaPlain', 'pizzaVeg', 'pizza', 'pizzaChicken'])
+    expect([f('Paneer Makhani'), f('Dal Makhani'), f('Butter Chicken', false), f('Paneer Tikka'), f('Seekh Kebab Platter', false), f('Veg Seekh Kebab'), f('Garlic Naan'), f('Butter Naan'), f('Sweet Lassi'), f('Mango Lassi'), f('Rose Lassi'), f('Gulab Jamun'), f('Tomato Shorba')]).toEqual(['makhani', null, 'curryChicken', null, 'kebab', null, 'naan', 'naanPlain', 'lassiPlain', 'lassi', null, 'jamun', null])
+  })
+  it('puts popular dishes first, shows each food once and keeps menu order', () => {
+    const d = (name: string, popular = false) => ({ name, popular, veg: true, description: '' })
+    expect(showOf([d('Veg Biryani'), d('Paneer Biryani', true), d('Dal Makhani'), d('Garlic Naan'), d('Mango Lassi', true)], 2).map(x => x.dish.name)).toEqual(['Paneer Biryani', 'Mango Lassi'])
+  })
+  it('has a drawing for every match', () => { for (const id of ['biryani', 'biryaniVeg', 'biryaniMeat', 'pizza', 'pizzaPlain', 'pizzaVeg', 'pizzaChicken', 'burger', 'burgerGold', 'jamun', 'naan', 'naanPlain', 'lassi', 'lassiPlain', 'shake', 'kebab', 'makhani', 'curryChicken']) expect(DISHES[id], id).toBeTruthy() })
 })
 
 describe('replay', () => {

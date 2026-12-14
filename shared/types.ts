@@ -84,10 +84,10 @@ export interface StaffState {
 export interface PublicRestaurant { slug: string; name: string; tagline: string; color: string; currency: string; logo: string | null; address: string; phone: string; open: string; close: string; closedDays: number[]; closedDates: string[]; queueOn: boolean; takeawayOn: boolean; langs: Lang[] }
 /** What an owner writes for the restaurant's public website. */
 export interface Site {
-  on: boolean; theme: 'dark' | 'light'; headline: string; story: string; hero: string | null; photos: string[]; hoursNote: string
+  on: boolean; food: boolean; theme: 'dark' | 'light'; headline: string; story: string; hero: string | null; photos: string[]; hoursNote: string
   email: string; whatsapp: string; instagram: string; facebook: string
 }
-export const EMPTY_SITE: Site = { on: false, theme: 'dark', headline: '', story: '', hero: null, photos: [], hoursNote: '', email: '', whatsapp: '', instagram: '', facebook: '' }
+export const EMPTY_SITE: Site = { on: false, food: true, theme: 'dark', headline: '', story: '', hero: null, photos: [], hoursNote: '', email: '', whatsapp: '', instagram: '', facebook: '' }
 export type SiteDish = Pick<Dish, 'id' | 'categoryId' | 'name' | 'description' | 'price' | 'sizes' | 'spice' | 'veg' | 'allergens' | 'art' | 'photo' | 'popular' | 'tr'>
 export interface SitePage { restaurant: PublicRestaurant; site: Site; plan: FloorPlan; categories: Category[]; dishes: SiteDish[]; happy: Happy | null; preview: boolean }
 export interface GuestState {

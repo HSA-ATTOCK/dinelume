@@ -46,6 +46,12 @@ The 3D hall, booking page, staff floor and table codes all update from that one 
 
 Every restaurant has its own public page at `/r/its-name`. The owner or manager fills it in under **Website** and turns it on. Dishes, prices, hall, hours and logo come from the rest of the app, so they stay up to date. The page closes while a subscription is paused or a trial has ended.
 
+### Food animations
+
+A restaurant's website opens with its own dishes bursting into their ingredients. Dishes are matched by name, popular ones first, up to six. It needs at least two matches, and the owner can turn it off under **Website**.
+
+To add a dish: describe it in `src/food/dishes.js`, add any new ingredient to `src/food/shapes.js`, and add the name rule to `shared/scenes.ts`. Vegetarian dishes must never show meat, so add a case to `tests/shared.test.ts`.
+
 ## Queue, happy hour and closed days
 
 - **Queue:** print the entrance card on **Table codes**. Walk-in guests join from their phone and see their place. Staff call and seat them from **Floor** or **Bookings**. Guests must keep the page open, because no text messages are sent.
