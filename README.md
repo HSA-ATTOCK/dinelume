@@ -74,7 +74,7 @@ All data and photos live in a [Supabase](https://supabase.com) database. Vercel 
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Your admin login, 8 characters or more. Read only while no admin login exists. |
 | `DEMO=off` | Turns the public demo off |
 
-The app runs in Mumbai (`bom1` in `scripts/vercel.mjs`), next to a Supabase project in `ap-south-1`. Keep the two close together, or every page gets slower.
+The app runs in Seoul (`icn1` in `scripts/vercel.mjs`), next to a Supabase project in `ap-northeast-2`. Keep the two close together, or every page gets slower.
 
 Supabase also offers tables through a public web address. Row level security is on for every table with no rules, so nothing can be read that way. Keep it like that: only the app's own server needs the data.
 

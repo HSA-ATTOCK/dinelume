@@ -12,8 +12,8 @@ await build({
 })
 cpSync('dist/index.html', `${fn}/index.html`)
 writeFileSync(`${fn}/package.json`, '{"type":"module"}')
-// Mumbai, next to the Supabase database. If the database moves, change this too: every page asks it several questions.
-writeFileSync(`${fn}/.vc-config.json`, JSON.stringify({ runtime: 'nodejs22.x', handler: 'index.mjs', launcherType: 'Nodejs', shouldAddHelpers: false, supportsResponseStreaming: true, maxDuration: 30, regions: ['bom1'] }))
+// Seoul, next to the Supabase database. If the database moves, change this too: every page asks it several questions.
+writeFileSync(`${fn}/.vc-config.json`, JSON.stringify({ runtime: 'nodejs22.x', handler: 'index.mjs', launcherType: 'Nodejs', shouldAddHelpers: false, supportsResponseStreaming: true, maxDuration: 30, regions: ['icn1'] }))
 const safe = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'SAMEORIGIN', 'Referrer-Policy': 'same-origin' }
 writeFileSync(`${out}/config.json`, JSON.stringify({
   version: 3,
