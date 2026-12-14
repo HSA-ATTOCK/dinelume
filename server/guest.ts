@@ -5,9 +5,11 @@ import type { GuestState } from '../shared/types.ts'
 import { happyAt } from '../shared/hours.ts'
 import { shareOf, splitEven } from '../shared/money.ts'
 import { blockedReason, Fail, id, sha, toRestaurant } from './core.ts'
-import { body, int, key, method, num, phone, qty, str, type C, type Env } from './input.ts'
+import { body, email, int, key, method, num, phone, qty, str, type C, type Env } from './input.ts'
 import * as S from './service.ts'
 import { QUIZ } from './quiz.ts'
+import { notify } from './mail.ts'
+import { badReview, receipt } from './letters.ts'
 import { pub, type Kit } from './app.ts'
 
 export function guestRoutes(app: Hono<Env>, { ctx, ip, cookie, stream }: Kit) {
@@ -19,7 +21,7 @@ export function guestRoutes(app: Hono<Env>, { ctx, ip, cookie, stream }: Kit) {
   app.get('/api/table/:qr', async c => {
     const t = await tableByQr(c.req.param('qr')), r = toRestaurant(await S.restaurantRow(ctx, t.rid)), v = await S.visitAt(ctx, t.rid, t.id), d = await dinerOf(c)
     const diners = v ? await db.all('SELECT name,color FROM diners WHERE vid=? ORDER BY created,seq', v.id) : []
-    return c.json({ restaurant: pub(r), label: t.label, seats: t.seats, blocked: !!blockedReason(r), joined: !!v && d?.vid === v.id, diners })
+    return c.json({ restaurant: pub(ctx, r), label: t.label, seats: t.seats, blocked: !!blockedReason(r), joined: !!v && d?.vid === v.id, diners })
   })
   app.post('/api/table/:qr/join', async c => {
     await limit.check('join:' + ip(c), 80, 600e3)
@@ -37,7 +39,7 @@ export function guestRoutes(app: Hono<Env>, { ctx, ip, cookie, stream }: Kit) {
   g.use('*', async (c, next) => {
     const d = await dinerOf(c); if (!d) throw new Fail(401, 'Scan the code on your table to start.')
     const v = (await db.get('SELECT * FROM visits WHERE id=?', d.vid))!, row = await S.restaurantRow(ctx, v.rid), r = toRestaurant(row)
-    if (c.req.method !== 'GET' && !c.req.path.endsWith('/review')) {
+    if (c.req.method !== 'GET' && !c.req.path.endsWith('/review') && !c.req.path.endsWith('/receipt')) {
       if (v.closed) throw new Fail(409, 'This table has been closed. Scan the code again to start a new order.')
       S.assertActive(r)
     }
@@ -58,7 +60,7 @@ export function guestRoutes(app: Hono<Env>, { ctx, ip, cookie, stream }: Kit) {
     ])
     const points = d.phone ? Number(member?.n ?? 0) : null
     const out: GuestState = {
-      restaurant: pub(r), wifi: s.wifiName ? { name: s.wifiName, pass: s.wifiPass } : null, me: visit.diners.find(x => x.id === d.id)!, open: !v.closed, visit,
+      restaurant: pub(ctx, r), wifi: s.wifiName ? { name: s.wifiName, pass: s.wifiPass } : null, me: visit.diners.find(x => x.id === d.id)!, open: !v.closed, visit,
       tableLabel: visit.tableIds.map(t => plan.tables.find(x => x.id === t)?.label ?? '?').join(' + '),
       ...happyAt(s, Date.now()), cart, calls, reviewed: !!review, now: Date.now(),
       rewards: { mode: s.rewardMode, threshold: S.rewardCost(r), dishName: prize ? S.toDish(prize).name : null, points, phone: d.phone ? '•••' + d.phone.slice(-3) : null, redeemable: !!prize && !prize.sold_out && points != null && points >= S.rewardCost(r) },
@@ -155,7 +157,17 @@ export function guestRoutes(app: Hono<Env>, { ctx, ip, cookie, stream }: Kit) {
     const b = await body(c, z.object({ stars: int(1, 5), text: str(500).default('') })), v = c.get('visit')
     if (!await db.get("SELECT 1 FROM orders WHERE vid=? AND status='accepted'", v.id)) throw new Fail(409, 'You can review after your first order.')
     await db.run('INSERT INTO reviews(id,rid,vid,did,stars,text,created) VALUES(?,?,?,?,?,?,?) ON CONFLICT(did) DO UPDATE SET stars=excluded.stars,text=excluded.text', id(), c.get('r').id, v.id, c.get('diner').id, b.stars, b.text, Date.now())
+    if (b.stars <= 3) notify(ctx, async () => [await badReview(ctx, c.get('r'), c.get('diner').id, b, c.get('diner').name, label(c))])
     return await changed(c)
+  })
+  const label = (c: C) => { const plan = S.planOf(c.get('row')); return (JSON.parse(c.get('visit').tids) as string[]).map(t => plan.tables.find(x => x.id === t)?.label ?? '?').join(' + ') }
+  g.post('/receipt', async c => {
+    const b = await body(c, z.object({ email })), r = c.get('r'), v = await S.fullVisit(ctx, r, c.get('visit'))
+    if (!ctx.post || r.demo) throw new Fail(409, 'This restaurant cannot send emails yet.')
+    if (!v.bill.total) throw new Fail(409, 'There is nothing on the bill yet.')
+    await limit.check('receipt:' + c.get('diner').id, 4, 3600e3)
+    notify(ctx, async () => [receipt(ctx, c.get('row'), r, v, b.email, label(c))])
+    return c.json({ ok: true })
   })
   app.route('/api/guest', g)
 }

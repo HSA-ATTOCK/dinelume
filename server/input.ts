@@ -9,6 +9,8 @@ export type C = Context<Env, any>
 
 export const str = (max: number, min = 0) => z.string().trim().min(min).max(max)
 export const email = z.email('Enter a valid email address.').max(120).transform(s => s.toLowerCase())
+/** For guests, who can always leave this empty. */
+export const maybeEmail = z.literal('').or(email).default('')
 export const password = z.string().min(8, 'Use at least 8 characters for the password.').max(200)
 export const phone = z.string().transform(s => s.replace(/[^\d+]/g, '')).pipe(z.string().min(7, 'Enter a valid phone number.').max(16, 'Enter a valid phone number.'))
 export const hex = z.string().regex(/^#[0-9a-f]{6}$/i)
@@ -52,7 +54,7 @@ export const settingsSchema = z.object({
     taxPct: num(0, 50), servicePct: num(0, 50), open: time, close: time, tz, wifiName: str(60), wifiPass: str(60), autoAccept: z.boolean(),
     stations: z.array(key).min(1).max(6), rewardThreshold: int(10, 100000), rewardDishId: key.nullable(), bookingMinutes: int(30, 360), address: str(160), phone: str(30),
     closedDays: z.array(int(0, 6)).max(6, 'Leave at least one day open.').default([]), closedDates: z.array(date).max(60).default([]), queueOn: z.boolean().default(true),
-    takeawayOn: z.boolean().default(false), takeawayLead: int(5, 240).default(20), langs: z.array(lang).max(LANG_CODES.length).default(LANG_CODES), rewardMode: z.enum(['points', 'visits']).default('points'), rewardVisits: int(2, 50).default(9),
+    takeawayOn: z.boolean().default(false), takeawayLead: int(5, 240).default(20), langs: z.array(lang).max(LANG_CODES.length).default(LANG_CODES), rewardMode: z.enum(['points', 'visits']).default('points'), rewardVisits: int(2, 50).default(9), alerts: z.boolean().default(true), alertEmail: maybeEmail,
     happy: z.object({ on: z.boolean(), name: str(30, 1), from: time, to: time, days: z.array(int(0, 6)).max(7), pct: int(1, 90), categories: z.array(key).max(40) }).refine(h => h.from < h.to, 'Happy hour must end after it starts.').refine(h => !h.on || h.days.length, 'Choose at least one day for happy hour.').default(DEFAULT_SETTINGS.happy),
   }).refine(s => s.open < s.close, 'Closing time must be after opening time.'),
 })

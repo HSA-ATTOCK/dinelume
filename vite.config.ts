@@ -4,5 +4,5 @@ const suite = (name: string, include: string[]) => ({ test: { name, include, env
 export default defineConfig({
   plugins: [react()], build: { chunkSizeWarningLimit: 1200 },
   // Every server test runs twice: with the built-in database, and over the network the way Vercel reaches Supabase.
-  test: { projects: [suite('local', ['tests/*.test.ts']), suite('hosted', ['tests/api.test.ts', 'tests/hosting.test.ts'])] },
+  test: { projects: [suite('local', ['tests/*.test.ts']), suite('hosted', ['tests/api.test.ts', 'tests/hosting.test.ts', 'tests/mail.test.ts'])] },
 })

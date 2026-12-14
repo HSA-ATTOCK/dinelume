@@ -13,7 +13,7 @@ const names = new Intl.DisplayNames('en', { type: 'currency' })
 export const CURRENCIES = Intl.supportedValuesOf('currency').map(c => [c, `${c}, ${names.of(c)}`] as const)
 export const ZONES = [...new Set(['UTC', Intl.DateTimeFormat().resolvedOptions().timeZone, ...Intl.supportedValuesOf('timeZone')])]
 export const HALLS = [['hall', 'Dining hall', SAMPLE_PLAN], ['cafe', 'Small café', CAFE_PLAN], ['blank', 'Empty room', BLANK_PLAN]] as const
-const home = (m: Me) => (m.role === 'platform' ? '/admin' : m.role === 'kitchen' ? '/app/kitchen' : m.role === 'waiter' ? '/app/floor' : '/app')
+export const home = (m: Me) => (m.role === 'platform' ? '/admin' : m.role === 'kitchen' ? '/app/kitchen' : m.role === 'waiter' ? '/app/floor' : '/app')
 
 export default function Account({ mode }: { mode: 'login' | 'signup' }) {
   const up = mode === 'signup'; usePageTitle(up ? 'Start a free trial' : 'Sign in')
@@ -48,6 +48,7 @@ export default function Account({ mode }: { mode: 'login' | 'signup' }) {
           </>}
           <Button type="submit" kind="main" wide disabled={busy}>{up ? 'Send for approval' : 'Sign in'}</Button>
         </form>
+        {!up && <p className="dim"><Link to="/forgot">Forgotten your password?</Link></p>}
       </div>
       <div className="account-hall" aria-hidden="true"><Hall plan={up ? plan : SAMPLE_PLAN} spin locked /></div>
     </main>

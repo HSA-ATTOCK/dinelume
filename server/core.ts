@@ -1,5 +1,6 @@
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import type { Db, Row } from './db.ts'
+import type { Post } from './mail.ts'
 import { LANG_CODES, type Restaurant, type Settings } from '../shared/types.ts'
 export type { Db, Row }
 
@@ -93,14 +94,14 @@ export class CountedLimiter implements Limiter {
 /** Throws out what nobody needs any more. */
 export async function tidy(db: Db) {
   const now = Date.now()
-  await db.batch([['DELETE FROM sessions WHERE expires<?', now], ['DELETE FROM limits WHERE until<?', now], ['DELETE FROM changes WHERE at<?', now - 3 * 86400e3]])
+  await db.batch([['DELETE FROM sessions WHERE expires<?', now], ['DELETE FROM limits WHERE until<?', now], ['DELETE FROM resets WHERE expires<?', now], ['DELETE FROM changes WHERE at<?', now - 3 * 86400e3]])
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   taxPct: 0, servicePct: 0, open: '12:00', close: '23:00', tz: 'UTC', wifiName: '', wifiPass: '', autoAccept: false,
   stations: ['Kitchen', 'Drinks'], rewardThreshold: 200, rewardDishId: null, bookingMinutes: 90, address: '', phone: '',
   closedDays: [], closedDates: [], queueOn: true, happy: { on: false, name: 'Happy hour', from: '16:00', to: '18:00', days: [0, 1, 2, 3, 4, 5, 6], pct: 20, categories: [] },
-  takeawayOn: false, takeawayLead: 20, langs: LANG_CODES, rewardMode: 'points', rewardVisits: 9,
+  takeawayOn: false, takeawayLead: 20, langs: LANG_CODES, rewardMode: 'points', rewardVisits: 9, alerts: true, alertEmail: '',
 }
 export const toRestaurant = (r: Row): Restaurant => ({
   id: r.id, slug: r.slug, name: r.name, tagline: r.tagline, color: r.color, currency: r.currency, logo: r.logo,
@@ -112,4 +113,12 @@ export function blockedReason(r: Restaurant): string | null {
   if (r.status === 'trial' && r.trialEnds < Date.now()) return 'The free trial has ended.'
   return null
 }
-export interface Ctx { db: Db; live: Live; limit: Limiter; demo: boolean; secure: boolean; trustProxy: boolean }
+export interface Ctx {
+  db: Db; live: Live; limit: Limiter; demo: boolean; secure: boolean; trustProxy: boolean
+  /** Sends emails. Null until a mailbox is set up, and then everything else works without them. */
+  post: Post | null
+  /** The address links in emails start with, such as https://example.com. */
+  site: string
+  /** Keeps the server awake for work that goes on after the answer. */
+  later: (p: Promise<unknown>) => void
+}

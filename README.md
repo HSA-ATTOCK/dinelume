@@ -65,6 +65,22 @@ To add a dish: describe it in `src/food/dishes.js`, add any new ingredient to `s
 - **Rewards:** choose stamps for visits or points for spending under **Settings**. **Customers** lists everyone who joined, and you can delete anyone from it.
 - **Replay:** **Replay** plays any past day in the 3D hall and lists the slowest moments. It uses the current hall map.
 
+## Emails
+
+| Who | When |
+| --- | --- |
+| You, the admin | New signup, message from the home page, a trial with 3 days left |
+| Owner | Signup received, approved or declined, account added, active or paused, trial longer, ending or ended |
+| Owner, or the address under **Settings** | New or cancelled booking, new or cancelled takeaway order, rating of 3 stars or fewer |
+| Team | New login, forgotten password, password changed |
+| Guest who leaves an address | Booking confirmed, reminder, cancelled. Takeaway received, confirmed, declined, ready, receipt. Table ready. Receipt for a table. |
+
+To turn emails on with Gmail: switch on 2-Step Verification, make an [app password](https://myaccount.google.com/apppasswords), and set `MAIL_USER` to the address and `MAIL_PASSWORD` to the app password. Then open your admin page and press **Send me a test**. Gmail limits how many emails an account can send in a day. For more, use any mail service that offers SMTP and also set `MAIL_HOST`, `MAIL_PORT` (465 by default) and `MAIL_FROM`.
+
+Emails are queued in the database, so a mail problem never blocks a booking or an order. Failed ones are tried again, and the admin page shows why. Booking reminders and trial notices go out once a day at 05:00 UTC on Vercel (`crons` in `scripts/vercel.mjs`), and hourly on your own server. Set `CRON_SECRET` if only Vercel should be able to start that round. The demo restaurant never emails anybody.
+
+The wording is in `server/letters.ts`.
+
 ## Putting it on Vercel with Supabase
 
 All data and photos live in a [Supabase](https://supabase.com) database. Vercel runs the app.
@@ -78,6 +94,7 @@ All data and photos live in a [Supabase](https://supabase.com) database. Vercel 
 | --- | --- |
 | `DATABASE_URL` | The Supabase address from step 1. Required. `POSTGRES_URL`, the name Supabase's own Vercel connection uses, works too. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Your admin login, 8 characters or more. Read only while no admin login exists. |
+| `MAIL_USER`, `MAIL_PASSWORD` | The mailbox that sends emails, see **Emails**. Without them everything else works and no email is sent. |
 | `DEMO=off` | Turns the public demo off |
 
 The app runs in Seoul (`icn1` in `scripts/vercel.mjs`), next to a Supabase project in `ap-northeast-2`. Keep the two close together, or every page gets slower.
@@ -96,6 +113,8 @@ Any computer that keeps running and has a permanent disk works too, with `npm ru
 | `DATABASE_URL` | Use Supabase instead of the built-in database |
 | `DATA_DIR` | Folder for the built-in database, including photos. Stop the app, then back this up. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Your admin login, read on first start |
+| `MAIL_USER`, `MAIL_PASSWORD` | The mailbox that sends emails, see **Emails**. Without them everything else works and no email is sent. |
+| `SITE_URL` | The address links in emails start with, such as `https://example.com`. Required for emails. |
 | `SECURE_COOKIES=1` | Set this when serving over HTTPS |
 | `TRUST_PROXY=1` | Set this behind a proxy such as nginx or Caddy |
 | `DEMO=off` | Turns the public demo off |
@@ -107,7 +126,7 @@ Print table codes only after the site has its final address, because the address
 - Separate web addresses for restaurants, such as `restaurant-a.com`.
 - Charging cards online. Guests ask to pay and staff record the payment.
 - Charging restaurants for their subscription. You mark them active or paused.
-- Sending emails or text messages.
+- Sending text messages.
 
 ## Tests
 

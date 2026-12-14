@@ -7,6 +7,8 @@ import type { ReplayDay } from '../shared/replay.ts'
 import { Fail, id, type Ctx } from './core.ts'
 import { body, date, lang, method, phone, str, type C, type Env } from './input.ts'
 import * as S from './service.ts'
+import { notify } from './mail.ts'
+import { receipt } from './letters.ts'
 
 type Gate = (c: C, next: () => Promise<void>) => Promise<void>
 interface Tools { ctx: Ctx; boss: Gate; active: Gate; floor: Gate; done: (c: C, vid?: string | null, kind?: string) => Promise<Response> }
@@ -23,6 +25,10 @@ export function ownerRoutes(st: Hono<Env>, { ctx, done, ...gates }: Tools) {
       if (f.bill.remaining) await db.run("INSERT INTO payments(id,rid,vid,amount,tip,method,status,created) VALUES(?,?,?,?,0,?,'confirmed',?)", id(), r.id, v.id, f.bill.remaining, b.method, Date.now())
       await S.closeVisit(ctx, r, v); await S.awardPoints(ctx, r.id, v.id, f.bill.total, toMinor(1, r.currency))
       return v
+    })
+    notify(ctx, async () => {
+      const t = await db.get('SELECT email FROM takeaway WHERE vid=?', v.id)
+      return [t?.email && receipt(ctx, c.get('row'), r, await S.fullVisit(ctx, r, await S.getVisit(ctx, r.id, v.id, false)), t.email, '', { key: 'receipt:' + v.id })]
     })
     return done(c, v.id)
   })

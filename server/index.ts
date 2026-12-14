@@ -6,11 +6,13 @@ import { MemoryLimiter, OpenLive, token, type Ctx } from './core.ts'
 import { openLocal } from './db-local.ts'
 import { openSupabase } from './db-supabase.ts'
 import { createApp } from './app.ts'
+import { daily } from './daily.ts'
+import { openPost } from './mail.ts'
 import { ensurePlatform, seedDemo } from './setup.ts'
 import { siteHead } from './site.ts'
 
 const dev = process.argv.includes('--dev'), port = Number(process.env.PORT ?? 8787), data = resolve(process.env.DATA_DIR ?? 'data')
-const ctx: Ctx = { db: process.env.DATABASE_URL ? await openSupabase(process.env.DATABASE_URL) : await openLocal(join(data, 'db')), live: new OpenLive(), limit: new MemoryLimiter(), demo: process.env.DEMO !== 'off', secure: process.env.SECURE_COOKIES === '1', trustProxy: !!process.env.TRUST_PROXY }
+const ctx: Ctx = { db: process.env.DATABASE_URL ? await openSupabase(process.env.DATABASE_URL) : await openLocal(join(data, 'db')), live: new OpenLive(), limit: new MemoryLimiter(), demo: process.env.DEMO !== 'off', secure: process.env.SECURE_COOKIES === '1', trustProxy: !!process.env.TRUST_PROXY, post: openPost(process.env), site: (process.env.SITE_URL || `http://localhost:${port}`).replace(/\/$/, ''), later: () => {} }
 
 const email = process.env.ADMIN_EMAIL ?? 'admin@example.com', pass = process.env.ADMIN_PASSWORD ?? token().slice(0, 14)
 if (await ensurePlatform(ctx, email, pass) && !process.env.ADMIN_PASSWORD) {
@@ -46,4 +48,5 @@ server.on('request', async (req, res) => {
   res.writeHead(200, { 'Content-Type': MIME[extname(f)] ?? 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'SAMEORIGIN', 'Referrer-Policy': 'same-origin', 'Cache-Control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache' })
   if (extname(f) === '.html') { const html = readFileSync(f, 'utf8'); res.end(await siteHead(ctx, path, origin(req), html).catch(() => html)) } else createReadStream(f).pipe(res)
 })
+setInterval(() => void daily(ctx).catch(e => console.error('The reminders did not go out', e)), 3600e3)
 server.listen(port, () => console.log(`Running at http://localhost:${port}`))

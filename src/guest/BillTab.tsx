@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { motion } from 'motion/react'
 import { METHOD_LABEL, type GuestState, type Menu, type Method } from '../../shared/types.ts'
 import { money, shareOf, splitEven } from '../../shared/money.ts'
@@ -47,11 +47,18 @@ export function BillTab({ s, menu, onMenu }: { s: GuestState; menu: Menu; onMenu
         <div className="field"><span>{t('Pay with')}</span><div className="methods">{(Object.keys(METHOD_LABEL) as Method[]).map(m => <button type="button" key={m} aria-pressed={method === m} onClick={() => setMethod(m)}><Icon n={ICONS[m]} size={25} />{any(METHOD_LABEL[m])}</button>)}</div></div>
         <Button kind="main" wide disabled={busy || amount <= 0} onClick={() => act(() => api('/guest/pay', { mode, tipPct: tip, method }), t('A waiter is on the way'))}>{amount > 0 ? <>{t('Ask to pay')} <span className="num">{$(amount + tipSum)}</span></> : t('You have no dishes on this bill')}</Button>
       </section> : <section className="paying done"><h2>{t(b.pending ? 'Everyone has asked to pay' : 'All paid. Thank you!')}</h2></section>}
+    <EmailReceipt s={s} />
     <Rewards s={s} menu={menu} />
     {paid.length > 0 && <Review s={s} />}
   </div>
 }
 
+function EmailReceipt({ s }: { s: GuestState }) {
+  const [open, setOpen] = useState(false), [email, set] = useState(''), { act, busy } = useAct(), { t } = useLang()
+  if (!s.restaurant.emails || !s.visit.bill.total) return null
+  if (!open) return <Button icon="bill" onClick={() => setOpen(true)}>{t('Email me the receipt')}</Button>
+  return <form className="stack" onSubmit={async (e: FormEvent) => { e.preventDefault(); if (await act(() => api('/guest/receipt', { email }), t('Receipt sent'))) setOpen(false) }}><Field label={t('Email address')}><input type="email" dir="ltr" required autoFocus maxLength={120} autoComplete="email" value={email} onChange={e => set(e.target.value)} /></Field><Button type="submit" kind="main" disabled={busy}>{t('Send the receipt')}</Button></form>
+}
 function Review({ s }: { s: GuestState }) {
   const [stars, set] = useState(0), [text, setText] = useState(''), { act, busy } = useAct(), { t } = useLang()
   if (s.reviewed) return <section className="review"><h2>{t('Thanks for the review')}</h2><p className="dim">{t('The owner can see it already.')}</p></section>
@@ -68,6 +75,7 @@ export function Finished({ s, menu, onAgain }: { s: GuestState; menu: Menu; onAg
       {s.visit.bill.total > 0 && s.visit.bill.paid >= s.visit.bill.total && <motion.span className="stamp" initial={{ scale: 2.4, opacity: 0, rotate: 8 }} animate={{ scale: 1, opacity: 1, rotate: -7 }} transition={{ delay: 0.6, type: 'spring', damping: 14 }}>{t('Paid')}</motion.span>}
     </motion.article>
     <div className="row no-print wrap"><Button icon="download" onClick={() => print()}>{t('Save or print receipt')}</Button><Button onClick={onAgain}>{t('Back to the table')}</Button></div>
+    <div className="no-print"><EmailReceipt s={s} /></div>
     {s.visit.orders.some(o => o.status === 'accepted') && <div className="no-print"><Review s={s} /></div>}
   </main>
 }

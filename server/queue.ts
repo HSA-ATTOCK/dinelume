@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { isOpenNow } from '../shared/hours.ts'
 import type { QueueEntry, Restaurant } from '../shared/types.ts'
 import { blockedReason, Fail, id, token, toRestaurant, type Ctx, type Row } from './core.ts'
-import { body, int, phone, str, type Env } from './input.ts'
+import { body, int, maybeEmail, phone, str, type Env } from './input.ts'
 import * as S from './service.ts'
 import { pub, type Kit } from './app.ts'
 
@@ -13,13 +13,13 @@ const rows = async (c: Ctx, rid: string) => c.db.all("SELECT * FROM queue WHERE 
 export const queueOf = async (c: Ctx, rid: string) => (await rows(c, rid)).map(toEntry)
 export const queueChanged = async (c: Ctx, rid: string, kind = 'state') => { await Promise.all([S.bump(c, rid, null, kind), c.live.emit('q:' + rid, 'state')]) }
 
-export async function joinQueue(c: Ctx, rid: string, b: { name: string; phone: string; party: number }) {
+export async function joinQueue(c: Ctx, rid: string, b: { name: string; phone: string; party: number; email: string }) {
   return await c.db.tx(async () => {
     const now = await rows(c, rid)
     if (now.length >= 100) throw new Fail(409, 'The queue is full right now. Please ask at the door.')
     if (b.phone && now.some(q => q.phone === b.phone)) throw new Fail(409, 'This phone number is already in the queue.')
     const code = token().slice(0, 16)
-    await c.db.run("INSERT INTO queue(id,rid,code,name,phone,party,status,created) VALUES(?,?,?,?,?,?,'waiting',?)", id(), rid, code, b.name, b.phone, b.party, Date.now())
+    await c.db.run("INSERT INTO queue(id,rid,code,name,phone,party,status,created,email) VALUES(?,?,?,?,?,?,'waiting',?,?)", id(), rid, code, b.name, b.phone, b.party, Date.now(), b.email || null)
     return code
   })
 }
@@ -48,19 +48,19 @@ export function queueRoutes(app: Hono<Env>, { ctx, ip, stream }: Kit) {
 
   app.get('/api/queue/:slug', async c => {
     const row = await bySlug(c.req.param('slug')), r = toRestaurant(row), reason = shut(r)
-    return c.json({ restaurant: pub(r), reason, waiting: reason ? 0 : (await rows(ctx, r.id)).length })
+    return c.json({ restaurant: pub(ctx, r), reason, waiting: reason ? 0 : (await rows(ctx, r.id)).length })
   })
   app.post('/api/queue/:slug', async c => {
     await limit.check('queue:' + ip(c), 20, 3600e3)
     const r = toRestaurant(await bySlug(c.req.param('slug'))), reason = shut(r); if (reason) throw new Fail(409, reason)
-    const code = await joinQueue(ctx, r.id, await body(c, z.object({ name: str(40, 1), phone, party: int(1, 30) })))
+    const code = await joinQueue(ctx, r.id, await body(c, z.object({ name: str(40, 1), phone, party: int(1, 30), email: maybeEmail })))
     await queueChanged(ctx, r.id, 'queue')
     return c.json({ code })
   })
   app.get('/api/wait/:code', async c => {
     const q = await byCode(c.req.param('code')), row = await S.restaurantRow(ctx, q.rid), r = toRestaurant(row), line = await rows(ctx, q.rid), at = line.findIndex(x => x.id === q.id)
     const status = at < 0 && ['waiting', 'called'].includes(q.status) ? 'left' : q.status, ahead = line.slice(0, Math.max(0, at)).filter(x => x.status === 'waiting').length
-    return c.json({ restaurant: pub(r), name: q.name, party: q.party, status, ahead, minutes: status === 'waiting' ? await waitFor(ctx, r, row, q.party, ahead) : null, calledAt: q.called, now: Date.now() })
+    return c.json({ restaurant: pub(ctx, r), name: q.name, party: q.party, status, ahead, minutes: status === 'waiting' ? await waitFor(ctx, r, row, q.party, ahead) : null, calledAt: q.called, now: Date.now() })
   })
   app.get('/api/wait/:code/live', async c => stream(c, ['q:' + (await byCode(c.req.param('code'))).rid]))
   app.post('/api/wait/:code/leave', async c => {

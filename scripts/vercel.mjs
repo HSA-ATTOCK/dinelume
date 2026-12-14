@@ -17,6 +17,8 @@ writeFileSync(`${fn}/.vc-config.json`, JSON.stringify({ runtime: 'nodejs22.x', h
 const safe = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'SAMEORIGIN', 'Referrer-Policy': 'same-origin' }
 writeFileSync(`${out}/config.json`, JSON.stringify({
   version: 3,
+  // Booking reminders and trial notices, once a day: 10 in the morning in Pakistan.
+  crons: [{ path: '/api/daily', schedule: '0 5 * * *' }],
   routes: [
     { src: '/(.*)', headers: safe, continue: true },
     { src: '/assets/(.*)', headers: { 'Cache-Control': 'public, max-age=31536000, immutable' }, continue: true },

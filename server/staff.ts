@@ -1,18 +1,20 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import type { Role } from '../shared/types.ts'
+import type { Role, Visit } from '../shared/types.ts'
 import type { FloorPlan } from '../shared/floor.ts'
 import { MOST } from '../shared/config.ts'
 import { toMinor } from '../shared/money.ts'
 import { dayIn, timeIn, zonedToUtc } from '../shared/time.ts'
-import { Fail, hashPass, id, token, toRestaurant } from './core.ts'
+import { Fail, hashPass, id, token, toRestaurant, type Row } from './core.ts'
 import { siteOf, siteSchema } from './site.ts'
-import { body, dishSchema, email, int, key, method, password, phone, planSchema, qty, settingsSchema, str, type C, type Env } from './input.ts'
+import { body, dishSchema, email, int, key, maybeEmail, method, password, phone, planSchema, qty, settingsSchema, str, type C, type Env } from './input.ts'
 import * as S from './service.ts'
 import { bookBody, makeBooking } from './booking.ts'
 import { joinQueue, queueChanged } from './queue.ts'
 import { syncTables } from './setup.ts'
 import { ownerRoutes } from './owner.ts'
+import { notify } from './mail.ts'
+import * as L from './letters.ts'
 import type { Kit } from './app.ts'
 
 type Next = () => Promise<void>
@@ -33,6 +35,13 @@ export function staffRoutes(app: Hono<Env>, { ctx, userOf, stream }: Kit) {
   const done = async (c: C, vid?: string | null, kind = 'state') => { await S.bump(ctx, c.get('rid'), vid, kind); return c.json({ ok: true }) }
   const tableExists = async (rid: string, tid: string) => { if (!await db.get('SELECT 1 FROM tables WHERE rid=? AND id=? AND live=1', rid, tid)) throw new Fail(404, 'That table does not exist.') }
   const orderOf = async (c: C) => { const o = await db.get('SELECT * FROM orders WHERE id=? AND rid=?', c.req.param('id')!, c.get('rid')); if (!o) throw new Fail(404, 'Order not found.'); return o }
+
+  /** Emails a guest about their takeaway, when this visit is one and they left an address. */
+  const tellTaker = (c: C, vid: string, write: (t: Row, v: Visit) => ReturnType<typeof L.takeawayReady>) => notify(ctx, async () => {
+    const t = await db.get('SELECT * FROM takeaway WHERE vid=? AND email IS NOT NULL', vid); if (!t) return []
+    return [write(t, await S.fullVisit(ctx, c.get('r'), await S.getVisit(ctx, c.get('rid'), vid, false)))]
+  })
+  const maybeReady = (c: C, vid: string) => tellTaker(c, vid, (t, v) => { const i = v.orders[0].items.filter(i => i.status !== 'cancelled'); return i.length && i.every(i => i.status === 'ready') ? L.takeawayReady(ctx, c.get('row'), c.get('r'), t, v) : null })
 
   const seated = async (c: C) => { const v = await S.getVisit(ctx, c.get('rid'), c.req.param('id')!); if (v.tids === '[]') throw new Fail(409, 'A takeaway order has no table.'); return v }
 
@@ -126,7 +135,11 @@ export function staffRoutes(app: Hono<Env>, { ctx, userOf, stream }: Kit) {
   })
 
   // ---- orders
-  st.post('/order/:id/accept', active, floor, async c => done(c, await S.acceptOrder(ctx, c.get('r'), c.req.param('id')!), 'order'))
+  st.post('/order/:id/accept', active, floor, async c => {
+    const vid = await S.acceptOrder(ctx, c.get('r'), c.req.param('id')!)
+    tellTaker(c, vid, (t, v) => L.takeawayAnswered(ctx, c.get('row'), c.get('r'), t, v, true))
+    return await done(c, vid, 'order')
+  })
   st.post('/order/:id/decline', active, floor, async c => {
     const o = await orderOf(c)
     await db.tx(async () => {
@@ -134,6 +147,7 @@ export function staffRoutes(app: Hono<Env>, { ctx, userOf, stream }: Kit) {
       await S.refundReward(ctx, c.get('r'), 'oid', o.id)
       const v = await S.getVisit(ctx, c.get('rid'), o.vid, false); if (v.tids === '[]') await S.closeVisit(ctx, c.get('r'), v)
     })
+    tellTaker(c, o.vid, (t, v) => L.takeawayAnswered(ctx, c.get('row'), c.get('r'), t, v, false))
     return await done(c, o.vid)
   })
   st.post('/item/:id', active, async c => {
@@ -147,11 +161,13 @@ export function staffRoutes(app: Hono<Env>, { ctx, userOf, stream }: Kit) {
       if (b.status === 'cancelled') await S.refundReward(ctx, c.get('r'), 'id', i.id)
       await db.run('UPDATE items SET status=?,ready=?,served=? WHERE id=?', b.status, b.status === 'cooking' ? null : i.ready ?? Date.now(), b.status === 'served' ? Date.now() : null, i.id)
     })
+    if (b.status === 'ready' || b.status === 'cancelled') maybeReady(c, i.vid)
     return await done(c, i.vid, b.status === 'ready' ? 'ready' : 'state')
   })
   st.post('/order/:id/items', active, async c => {
     const b = await body(c, z.object({ from: z.enum(['cooking', 'ready']), station: str(24).optional() })), o = await orderOf(c), to = b.from === 'cooking' ? 'ready' : 'served', s = b.station ?? null
     await db.run('UPDATE items SET status=?,ready=COALESCE(ready,?),served=? WHERE oid=? AND status=? AND (?::text IS NULL OR station=?)', to, Date.now(), to === 'served' ? Date.now() : null, o.id, b.from, s, s)
+    if (to === 'ready') maybeReady(c, o.vid)
     return await done(c, o.vid, to === 'ready' ? 'ready' : 'state')
   })
   st.post('/order/:id/delay', active, async c => {
@@ -171,12 +187,13 @@ export function staffRoutes(app: Hono<Env>, { ctx, userOf, stream }: Kit) {
   st.post('/booking/:id', active, floor, async c => {
     const b = await body(c, z.object({ status: z.enum(['cancelled', 'noshow']) }))
     if (!await db.run("UPDATE bookings SET status=? WHERE id=? AND rid=? AND status='booked'", b.status, c.req.param('id')!, c.get('rid'))) throw new Fail(409, 'That booking was already handled.')
+    if (b.status === 'cancelled') notify(ctx, async () => await L.bookingCancelled(ctx, c.get('row'), c.get('r'), (await db.get('SELECT * FROM bookings WHERE id=?', c.req.param('id')!))!, false))
     return await done(c)
   })
 
   // ---- walk-in queue
   st.post('/queue', active, floor, async c => {
-    const b = await body(c, z.object({ name: str(40, 1), phone: z.literal('').or(phone), party: int(1, 30) }))
+    const b = await body(c, z.object({ name: str(40, 1), phone: z.literal('').or(phone), party: int(1, 30), email: maybeEmail }))
     await joinQueue(ctx, c.get('rid'), b); await queueChanged(ctx, c.get('rid'))
     return c.json({ ok: true })
   })
@@ -184,6 +201,7 @@ export function staffRoutes(app: Hono<Env>, { ctx, userOf, stream }: Kit) {
     const b = await body(c, z.object({ status: z.enum(['called', 'left']) })), rid = c.get('rid')
     if (!await db.run("UPDATE queue SET status=?,called=CASE WHEN ?='called' THEN ? ELSE called END WHERE id=? AND rid=? AND status IN('waiting','called')", b.status, b.status, Date.now(), c.req.param('id')!, rid)) throw new Fail(409, 'Those guests have already left the queue.')
     await queueChanged(ctx, rid)
+    if (b.status === 'called') notify(ctx, async () => [L.tableReady(ctx, c.get('row'), c.get('r'), (await db.get('SELECT * FROM queue WHERE id=?', c.req.param('id')!))!)])
     return c.json({ ok: true })
   })
 
@@ -252,7 +270,9 @@ export function staffRoutes(app: Hono<Env>, { ctx, userOf, stream }: Kit) {
     const b = await body(c, z.object({ name: str(60, 1), email, password, role: z.enum(['manager', 'waiter', 'kitchen']) }))
     if (Number((await db.get('SELECT COUNT(*) n FROM users WHERE rid=?', c.get('rid')))!.n) >= MOST.staff) throw new Fail(400, `You can have up to ${MOST.staff} logins.`)
     if (await db.get('SELECT 1 FROM users WHERE email=?', b.email)) throw new Fail(409, 'That email already has a login.')
-    await db.run('INSERT INTO users(id,rid,email,name,pass,role) VALUES(?,?,?,?,?,?)', id(), c.get('rid'), b.email, b.name, hashPass(b.password), b.role)
+    const uid = id()
+    await db.run('INSERT INTO users(id,rid,email,name,pass,role) VALUES(?,?,?,?,?,?)', uid, c.get('rid'), b.email, b.name, hashPass(b.password), b.role)
+    notify(ctx, async () => [await L.joinedTeam(ctx, c.get('r'), uid)])
     return c.json({ ok: true })
   })
   st.post('/team/:id/delete', owner, noDemo, async c => {

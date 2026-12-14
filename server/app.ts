@@ -4,6 +4,9 @@ import { z } from 'zod'
 import { blockedReason, checkPass, Fail, hashPass, sha, tidy, token, toRestaurant, type Ctx, type Row } from './core.ts'
 import * as S from './service.ts'
 import { createRestaurant, seedDemo } from './setup.ts'
+import { notify } from './mail.ts'
+import * as L from './letters.ts'
+import { daily } from './daily.ts'
 import type { Me, PublicRestaurant, Restaurant } from '../shared/types.ts'
 import { body, currency, email, hex, password, phone, str, tz, type C, type Env } from './input.ts'
 import { bookingRoutes } from './booking.ts'
@@ -18,7 +21,7 @@ export interface Kit {
   ctx: Ctx; ip: (c: C) => string; cookie: (c: C, name: string, v: string, days: number) => void
   userOf: (c: C) => Promise<Row | undefined>; stream: (c: C, topics: string[], kinds?: string[]) => Promise<Response>
 }
-export const pub = (r: Restaurant): PublicRestaurant => ({ slug: r.slug, name: r.name, tagline: r.tagline, color: r.color, currency: r.currency, logo: r.logo, address: r.settings.address, phone: r.settings.phone, open: r.settings.open, close: r.settings.close, closedDays: r.settings.closedDays, closedDates: r.settings.closedDates, queueOn: r.settings.queueOn, takeawayOn: r.settings.takeawayOn, langs: r.settings.langs })
+export const pub = (ctx: Ctx, r: Restaurant): PublicRestaurant => ({ slug: r.slug, name: r.name, tagline: r.tagline, color: r.color, currency: r.currency, logo: r.logo, address: r.settings.address, phone: r.settings.phone, open: r.settings.open, close: r.settings.close, closedDays: r.settings.closedDays, closedDates: r.settings.closedDates, queueOn: r.settings.queueOn, takeawayOn: r.settings.takeawayOn, langs: r.settings.langs, emails: !!ctx.post && !r.demo })
 
 export function createApp(ctx: Ctx) {
   const { db, live, limit } = ctx
@@ -53,7 +56,7 @@ export function createApp(ctx: Ctx) {
     await db.run('INSERT INTO sessions(hash,uid,expires) VALUES(?,?,?)', sha(t), uid, Date.now() + 30 * 86400e3)
     cookie(c, 'staff', t, 30)
   }
-  app.get('/api/me', async c => { const u = await userOf(c); return c.json({ me: u ? await me(u) : null, demo: ctx.demo }) })
+  app.get('/api/me', async c => { const u = await userOf(c); return c.json({ me: u ? await me(u) : null, demo: ctx.demo, emails: !!ctx.post }) })
   const dummy = hashPass('nobody')
   app.post('/api/login', async c => {
     const b = await body(c, z.object({ email, password: z.string().max(200) })), k = `login:${ip(c)}:${b.email}`
@@ -67,7 +70,8 @@ export function createApp(ctx: Ctx) {
   app.post('/api/signup', async c => {
     await limit.check('signup:' + ip(c), 5, 3600e3)
     const b = await body(c, z.object({ name: str(60, 2), ownerName: str(60, 1), email, password, currency, tz, color: hex, phone, start: z.enum(['hall', 'cafe', 'blank']) }))
-    const { uid } = await createRestaurant(ctx, b, true)
+    const { uid, rid } = await createRestaurant(ctx, b, true)
+    notify(ctx, () => L.signedUp(ctx, rid))
     await signIn(c, uid)
     return c.json({ me: await me((await db.get('SELECT * FROM users WHERE id=?', uid))!) })
   })
@@ -77,7 +81,37 @@ export function createApp(ctx: Ctx) {
     const b = await body(c, z.object({ current: z.string().max(200), next: password }))
     await limit.check('pw:' + u.id, 8, 600e3)
     if (!checkPass(b.current, u.pass)) throw new Fail(401, 'Your current password is wrong.')
-    await db.run('UPDATE users SET pass=? WHERE id=?', hashPass(b.next), u.id); await db.run('DELETE FROM sessions WHERE uid=?', u.id); await signIn(c, u.id)
+    await setPass(u, b.next); await signIn(c, u.id)
+    return c.json({ ok: true })
+  })
+  const setPass = async (u: Row, next: string) => {
+    await db.batch([['UPDATE users SET pass=? WHERE id=?', hashPass(next), u.id], ['DELETE FROM sessions WHERE uid=?', u.id], ['DELETE FROM resets WHERE uid=?', u.id]])
+    notify(ctx, async () => [L.passwordChanged(ctx, u)])
+  }
+  app.post('/api/forgot', async c => {
+    if (!ctx.post) throw new Fail(409, 'This site cannot send emails yet. Please contact us to reset your password.')
+    await limit.check('forgot:' + ip(c), 10, 3600e3)
+    const b = await body(c, z.object({ email }))
+    await limit.check('forgot:' + b.email, 4, 3600e3)
+    // The answer and its speed are the same for every address, so nobody can find out who has an account.
+    notify(ctx, async () => { const u = await db.get('SELECT * FROM users WHERE email=?', b.email); return [u && !u.email.endsWith('.invalid') && await L.forgot(ctx, u)] })
+    return c.json({ ok: true })
+  })
+  app.post('/api/reset', async c => {
+    await limit.check('reset:' + ip(c), 20, 3600e3)
+    const b = await body(c, z.object({ token: z.string().max(100), password }))
+    const u = await db.get('SELECT u.* FROM resets r JOIN users u ON u.id=r.uid WHERE r.hash=? AND r.expires>?', sha(b.token), Date.now())
+    // Taking the link out of use first means two people cannot both use it.
+    if (!u || !await db.run('DELETE FROM resets WHERE hash=?', sha(b.token))) throw new Fail(409, 'This link has been used or is too old. Ask for a new one.')
+    await setPass(u, b.password); await signIn(c, u.id)
+    return c.json({ me: await me(u) })
+  })
+  /** The reminder round. Vercel calls it once a day; other servers run it by themselves. */
+  app.get('/api/daily', async c => {
+    const secret = process.env.CRON_SECRET
+    if (secret && c.req.header('authorization') !== `Bearer ${secret}`) throw new Fail(401, 'Not allowed.')
+    await limit.check('daily', 6, 3600e3)
+    await daily(ctx)
     return c.json({ ok: true })
   })
 

@@ -10,7 +10,7 @@ import './site.css'
 
 const KEY = (slug: string) => 'queue:' + slug
 export default function Queue() {
-  const { slug = '' } = useParams(), go = useNavigate(), [i, set] = useState<{ restaurant: PublicRestaurant; reason: string | null; waiting: number } | null>(null), [bad, setBad] = useState(''), [f, setF] = useState({ name: '', phone: '', party: 2 }), { act, busy } = useAct(); usePageTitle(i ? `Queue at ${i.restaurant.name}` : 'Queue')
+  const { slug = '' } = useParams(), go = useNavigate(), [i, set] = useState<{ restaurant: PublicRestaurant; reason: string | null; waiting: number } | null>(null), [bad, setBad] = useState(''), [f, setF] = useState({ name: '', phone: '', email: '', party: 2 }), { act, busy } = useAct(); usePageTitle(i ? `Queue at ${i.restaurant.name}` : 'Queue')
   useEffect(() => {
     // Someone who scans the door code again goes back to the place they already have.
     const had = localStorage.getItem(KEY(slug)), fresh = () => api('/queue/' + slug).then(set, e => setBad(e.message))
@@ -23,7 +23,7 @@ export default function Queue() {
   return <main className="q-page" style={brandVars(i.restaurant.color)}>
     <Lanterns n={i.waiting} />
     <div className="q-text"><h1>{i.restaurant.name}</h1><p>{i.waiting ? `${i.waiting} ${i.waiting === 1 ? 'group is' : 'groups are'} waiting for a table.` : 'Nobody is waiting right now.'}</p></div>
-    <form className="fields q-form" onSubmit={join}><div className="row between"><b>Guests</b><Stepper label="Guests" max={30} value={f.party} onChange={n => setF({ ...f, party: n })} /></div><Field label="Name"><input required maxLength={40} autoComplete="given-name" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></Field><Field label="Phone"><input type="tel" required minLength={7} autoComplete="tel" value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></Field><Button type="submit" kind="main" wide disabled={busy}>Join the queue</Button></form>
+    <form className="fields q-form" onSubmit={join}><div className="row between"><b>Guests</b><Stepper label="Guests" max={30} value={f.party} onChange={n => setF({ ...f, party: n })} /></div><Field label="Name"><input required maxLength={40} autoComplete="given-name" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></Field><Field label="Phone"><input type="tel" required minLength={7} autoComplete="tel" value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></Field>{i.restaurant.emails && <Field label="Email (optional)" hint="We also email you when your table is ready."><input type="email" maxLength={120} autoComplete="email" value={f.email} onChange={e => setF({ ...f, email: e.target.value })} /></Field>}<Button type="submit" kind="main" wide disabled={busy}>Join the queue</Button></form>
   </main>
 }
 

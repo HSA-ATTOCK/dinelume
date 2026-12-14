@@ -4,8 +4,10 @@ import { happyAt, isOpenNow, pickupTimes } from '../shared/hours.ts'
 import { dayIn, zonedToUtc } from '../shared/time.ts'
 import type { Pickup, Restaurant, TakeawayPage } from '../shared/types.ts'
 import { blockedReason, Fail, id, token, toRestaurant } from './core.ts'
-import { body, date, key, phone, qty, str, time, type Env } from './input.ts'
+import { body, date, key, maybeEmail, phone, qty, str, time, type Env } from './input.ts'
 import * as S from './service.ts'
+import { notify } from './mail.ts'
+import { takeawayCancelled, takeawaySent } from './letters.ts'
 import { pub, type Kit } from './app.ts'
 
 const OPEN_MAX = 60
@@ -26,7 +28,7 @@ export function takeawayRoutes(app: Hono<Env>, { ctx, ip, stream }: Kit) {
   app.get('/api/takeaway/:slug', async c => {
     const r = await bySlug(c.req.param('slug')), now = Date.now(), reason = shut(r), m = await S.menuOf(ctx, r.id), p = await prize(r)
     const out: TakeawayPage = {
-      restaurant: pub(r), reason, menu: reason ? { categories: [], dishes: [] } : { ...m, dishes: m.dishes.map(d => ({ ...d, dealDishId: null, dealPrice: null })) },
+      restaurant: pub(ctx, r), reason, menu: reason ? { categories: [], dishes: [] } : { ...m, dishes: m.dishes.map(d => ({ ...d, dealDishId: null, dealPrice: null })) },
       ...happyAt(r.settings, now), now, asapAt: asap(r, now), days: days(r, now), taxPct: r.settings.taxPct, reward: p ? S.toDish(p).name : null,
     }
     return c.json(out)
@@ -35,7 +37,7 @@ export function takeawayRoutes(app: Hono<Env>, { ctx, ip, stream }: Kit) {
     await limit.check('takeaway:' + ip(c), 12, 3600e3)
     const r = await bySlug(c.req.param('slug')), reason = shut(r), now = Date.now(); if (reason) throw new Fail(409, reason)
     const b = await body(c, z.object({
-      name: str(40, 1), phone, collect: z.boolean().default(false), pickup: z.object({ date, time }).nullable(),
+      name: str(40, 1), phone, email: maybeEmail, collect: z.boolean().default(false), pickup: z.object({ date, time }).nullable(),
       items: z.array(z.object({ dishId: key, size: str(20).nullable(), qty, note: str(140).default('') })).min(1, 'Add a dish first.').max(40),
     }))
     const at = b.pickup ? zonedToUtc(b.pickup.date, b.pickup.time, r.settings.tz) : asap(r, now)
@@ -47,7 +49,7 @@ export function takeawayRoutes(app: Hono<Env>, { ctx, ip, stream }: Kit) {
       if (await open(r.id, b.phone) >= 3) throw new Fail(409, 'You already have 3 open orders here.')
       const vid = id()
       await db.run("INSERT INTO visits(id,rid,tids,guests,opened) VALUES(?,?,'[]',0,?)", vid, r.id, now)
-      await db.run('INSERT INTO takeaway(vid,rid,code,name,phone,pickup,asap) VALUES(?,?,?,?,?,?,?)', vid, r.id, code, b.name, b.phone, at, b.pickup ? 0 : 1)
+      await db.run('INSERT INTO takeaway(vid,rid,code,name,phone,pickup,asap,email) VALUES(?,?,?,?,?,?,?,?)', vid, r.id, code, b.name, b.phone, at, b.pickup ? 0 : 1, b.email || null)
       if (b.collect && await prize(r)) {
         const { did } = await S.addDiner(ctx, { id: vid, guests: 99 }, b.name.slice(0, 24))
         await db.run('INSERT INTO members(rid,phone,name) VALUES(?,?,?) ON CONFLICT DO NOTHING', r.id, b.phone, b.name)
@@ -58,6 +60,7 @@ export function takeawayRoutes(app: Hono<Env>, { ctx, ip, stream }: Kit) {
       return vid
     })
     await S.bump(ctx, r.id, vid, 'order')
+    notify(ctx, async () => await takeawaySent(ctx, await S.restaurantRow(ctx, r.id), r, await byCode(code), await S.fullVisit(ctx, r, await S.getVisit(ctx, r.id, vid, false))))
     return c.json({ code })
   })
 
@@ -66,7 +69,7 @@ export function takeawayRoutes(app: Hono<Env>, { ctx, ip, stream }: Kit) {
     const status = t.cancelled ? 'cancelled' : order.status === 'declined' ? 'declined' : order.status === 'placed' ? 'sent' : v.closed ? 'collected' : order.items.some(i => i.status === 'cooking') ? 'cooking' : 'ready'
     // Nothing is billed before staff accept, so show what it will cost.
     const sum = order.items.reduce((n, i) => n + i.price * i.qty, 0), tax = Math.round(sum * r.settings.taxPct / 100), bill = status === 'sent' ? { ...f.bill, subtotal: sum, tax, total: sum + tax } : f.bill
-    const out: Pickup = { restaurant: pub(r), name: t.name, number: order.number, status, pickupAt: t.pickup, asap: !!t.asap, startsAt: order.acceptedAt, order, bill, tz: r.settings.tz, now: Date.now(), tr: Object.fromEntries((await S.menuOf(ctx, r.id)).dishes.filter(d => order.items.some(i => i.dishId === d.id)).map(d => [d.id, d.tr])) }
+    const out: Pickup = { restaurant: pub(ctx, r), name: t.name, number: order.number, status, pickupAt: t.pickup, asap: !!t.asap, startsAt: order.acceptedAt, order, bill, tz: r.settings.tz, now: Date.now(), tr: Object.fromEntries((await S.menuOf(ctx, r.id)).dishes.filter(d => order.items.some(i => i.dishId === d.id)).map(d => [d.id, d.tr])) }
     return c.json(out)
   })
   app.get('/api/pickup/:code/live', async c => stream(c, ['v:' + (await byCode(c.req.param('code'))).vid]))
@@ -78,6 +81,7 @@ export function takeawayRoutes(app: Hono<Env>, { ctx, ip, stream }: Kit) {
       await S.closeVisit(ctx, r, await S.getVisit(ctx, r.id, t.vid))
     })
     await S.bump(ctx, t.rid, t.vid)
+    notify(ctx, async () => [await takeawayCancelled(ctx, r, t, await S.fullVisit(ctx, r, await S.getVisit(ctx, r.id, t.vid, false)))])
     return c.json({ ok: true })
   })
 }

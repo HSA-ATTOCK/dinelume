@@ -45,7 +45,9 @@ export function makeDb(d: Driver): Db {
   }
 }
 
-export const TABLES = 'restaurants users sessions tables categories dishes visits diners cart orders items calls payments reviews bookings queue members takeaway quiz enquiries files changes limits'.split(' ')
+/** The tables of the first version. Step 2 uses this list, so it never changes. */
+const FIRST = 'restaurants users sessions tables categories dishes visits diners cart orders items calls payments reviews bookings queue members takeaway quiz enquiries files changes limits'.split(' ')
+export const TABLES = [...FIRST, 'resets', 'mails']
 /** Each step runs once per database. Never change a step that is already online: add a new one. */
 export const STEPS = [`
 CREATE TABLE restaurants(id TEXT PRIMARY KEY, slug TEXT UNIQUE NOT NULL, name TEXT NOT NULL, tagline TEXT NOT NULL DEFAULT '', color TEXT NOT NULL, currency TEXT NOT NULL, logo TEXT, status TEXT NOT NULL, trial_ends BIGINT NOT NULL, settings TEXT NOT NULL, floor TEXT NOT NULL, hall_photo TEXT, demo BIGINT NOT NULL DEFAULT 0, created BIGINT NOT NULL, site TEXT);
@@ -93,7 +95,20 @@ CREATE INDEX r2 ON reviews(vid);
 CREATE INDEX t1 ON takeaway(rid)
 `,
 // Supabase also offers the tables over a public web address. Row level security without any rule keeps that door shut; only this server gets in.
-TABLES.map(t => `ALTER TABLE ${t} ENABLE ROW LEVEL SECURITY;`).join('\n'),
+FIRST.map(t => `ALTER TABLE ${t} ENABLE ROW LEVEL SECURITY;`).join('\n'),
+// Emails: where to reach a guest, links for choosing a password, and everything waiting to be sent.
+`
+ALTER TABLE bookings ADD COLUMN email TEXT;
+ALTER TABLE takeaway ADD COLUMN email TEXT;
+ALTER TABLE queue ADD COLUMN email TEXT;
+CREATE TABLE resets(hash TEXT PRIMARY KEY, uid TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires BIGINT NOT NULL);
+CREATE INDEX re1 ON resets(uid);
+CREATE TABLE mails(id TEXT PRIMARY KEY, key TEXT UNIQUE, rid TEXT REFERENCES restaurants(id) ON DELETE CASCADE, sender TEXT NOT NULL, reply TEXT, recipient TEXT NOT NULL, subject TEXT NOT NULL, html TEXT NOT NULL, text TEXT NOT NULL, created BIGINT NOT NULL, next BIGINT NOT NULL, until BIGINT NOT NULL, tries BIGINT NOT NULL DEFAULT 0, sent BIGINT, error TEXT);
+CREATE INDEX m1 ON mails(created);
+CREATE INDEX m2 ON mails(rid);
+ALTER TABLE resets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE mails ENABLE ROW LEVEL SECURITY
+`,
 ]
 /** Creates whatever is missing. Safe to run on every start, and by several servers at once. */
 export async function migrate(db: Db) {

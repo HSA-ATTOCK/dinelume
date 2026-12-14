@@ -23,7 +23,7 @@ export function siteRoutes(app: Hono<Env>, { ctx, userOf }: Kit) {
     const u = await userOf(c), mine = !!u && u.rid === row.id && (u.role === 'owner' || u.role === 'manager'), live = visible(row)
     if (!live && !mine) throw new Fail(404, 'This website is not open yet.')
     const m = await S.menuOf(ctx, row.id), page: SitePage = {
-      restaurant: pub(toRestaurant(row)), site: siteOf(row), plan: S.planOf(row), preview: !live, happy: toRestaurant(row).settings.happy.on ? toRestaurant(row).settings.happy : null, categories: m.categories,
+      restaurant: pub(ctx, toRestaurant(row)), site: siteOf(row), plan: S.planOf(row), preview: !live, happy: toRestaurant(row).settings.happy.on ? toRestaurant(row).settings.happy : null, categories: m.categories,
       dishes: m.dishes.map(({ id, categoryId, name, description, price, sizes, spice, veg, allergens, art, photo, popular, tr }) => ({ id, categoryId, name, description, price, sizes, spice, veg, allergens, art, photo, popular, tr })),
     }
     return c.json(page)

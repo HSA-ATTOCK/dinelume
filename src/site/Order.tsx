@@ -60,7 +60,7 @@ function Shop({ p, slug, reload }: { p: TakeawayPage; slug: string; reload: () =
 type CartLine = Line & { i: number; d: TakeawayPage['menu']['dishes'][number]; price: number }
 function Checkout({ p, slug, cart, total, reload, onQty, onDone }: { p: TakeawayPage; slug: string; cart: CartLine[]; total: number; reload: () => Promise<void>; onQty: (i: number, n: number) => void; onDone: () => void }) {
   const go = useNavigate(), { t, any, name, lang } = useLang(), { act, busy } = useAct(), cur = p.restaurant.currency
-  const [who, setWho] = useState(() => read('away:me', { name: '', phone: '' })), [collect, setCollect] = useState(true)
+  const [who, setWho] = useState(() => ({ name: '', phone: '', email: '', ...read<object>('away:me', {}) })), [collect, setCollect] = useState(true)
   const [when, setWhen] = useState<'asap' | 'later'>(p.asapAt ? 'asap' : 'later'), [date, setDate] = useState(p.days[0]?.date ?? ''), [time, setTime] = useState('')
   const mode = p.asapAt ? when : 'later', day = p.days.find(d => d.date === date) ?? p.days[0], at = day?.times.includes(time) ? time : day?.times[0], gone = cart.some(l => l.d.soldOut), tax = Math.round(total * p.taxPct / 100)
   const label = (d: string) => new Intl.DateTimeFormat(`${lang === 'en' ? 'en-GB' : lang}-u-nu-latn-ca-gregory`, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(d + 'T12:00Z'))
@@ -80,6 +80,7 @@ function Checkout({ p, slug, cart, total, reload, onQty, onDone }: { p: Takeaway
     </fieldset>
     <Field label={t('Name')}><input required maxLength={40} autoComplete="given-name" value={who.name} onChange={e => setWho({ ...who, name: e.target.value })} /></Field>
     <Field label={t('Phone number')} hint={t('So the restaurant can reach you about this order.')}><input type="tel" dir="ltr" required minLength={7} autoComplete="tel" value={who.phone} onChange={e => setWho({ ...who, phone: e.target.value })} /></Field>
+    {p.restaurant.emails && <Field label={t('Email (optional)')} hint={t('We email you when it is confirmed and when it is ready.')}><input type="email" dir="ltr" maxLength={120} autoComplete="email" value={who.email} onChange={e => setWho({ ...who, email: e.target.value })} /></Field>}
     {p.reward && <Switch on={collect} onChange={setCollect} label={t('Collect rewards with this number')} />}
     <p className="dim">{t('You pay at the restaurant when you collect.')}</p>
     <div className="sheet-foot"><Button type="submit" kind="main" icon="bag" className="grow" disabled={busy || gone || (mode === 'later' && !at)}>{t('Place the order')}</Button></div>

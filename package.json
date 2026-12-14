@@ -21,8 +21,10 @@
     "@hono/node-server": "^2.1.11",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
+    "@vercel/functions": "^4.0.0",
     "hono": "^5.0.2",
     "motion": "^15.0.2",
+    "nodemailer": "^10.6.7",
     "pg": "^8.23.1",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
@@ -35,6 +37,7 @@
   "devDependencies": {
     "@electric-sql/pglite-socket": "^0.3.3",
     "@types/node": "^26.6.12",
+    "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.3",

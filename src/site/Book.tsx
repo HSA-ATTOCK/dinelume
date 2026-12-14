@@ -42,7 +42,7 @@ function useBooking(slug: string) {
 type B = ReturnType<typeof useBooking>
 
 function Fields({ b, slug, staff, onDone }: { b: B; slug: string; staff?: boolean; onDone: (code: string) => void }) {
-  const { act, busy } = useAct(), [f, set] = useState({ name: '', phone: '', note: '' }), i = b.info!, t = i.plan.tables.find(t => t.id === b.table)
+  const { act, busy } = useAct(), [f, set] = useState({ name: '', phone: '', email: '', note: '' }), i = b.info!, t = i.plan.tables.find(t => t.id === b.table)
   const submit = async (e: FormEvent) => { e.preventDefault(); let code = ''; const ok = await act(async () => { code = (await api(staff ? '/staff/booking' : '/book/' + slug, { date: b.date, time: b.time, party: b.party, tableId: b.table, ...f })).code }, 'Table booked'); ok ? onDone(code) : b.recheck() }
   return <form className="fields" onSubmit={submit}>
     <div className="row between"><b>Guests</b><Stepper label="Guests" max={30} value={b.party} onChange={b.setParty} /></div>
@@ -51,6 +51,7 @@ function Fields({ b, slug, staff, onDone }: { b: B; slug: string; staff?: boolea
     <div className="chosen" aria-live="polite">{t ? <><b>Table {t.label}</b><p className="dim">Seats {t.seats}. Yours for {i.minutes} minutes.</p></> : <p>{!b.checked ? 'Choose a time to see which tables are free.' : b.anyFree ? 'Tap a lit table on the map.' : 'No table fits at this time. Try another one.'}</p>}</div>
     <Field label="Name"><input required maxLength={60} autoComplete={staff ? 'off' : 'name'} value={f.name} onChange={e => set({ ...f, name: e.target.value })} /></Field>
     <Field label="Phone"><input type="tel" required minLength={7} autoComplete={staff ? 'off' : 'tel'} value={f.phone} onChange={e => set({ ...f, phone: e.target.value })} /></Field>
+    {i.restaurant.emails && <Field label="Email (optional)" hint={staff ? 'They get the booking and a reminder by email.' : 'We send your booking there, and a reminder before you come.'}><input type="email" maxLength={120} autoComplete={staff ? 'off' : 'email'} value={f.email} onChange={e => set({ ...f, email: e.target.value })} /></Field>}
     <Field label="Anything we should know? (optional)"><input maxLength={200} value={f.note} onChange={e => set({ ...f, note: e.target.value })} /></Field>
     <Button type="submit" kind="main" wide disabled={busy || !b.table || !b.checked}>{t ? `Book table ${t.label}` : 'Book table'}</Button>
   </form>

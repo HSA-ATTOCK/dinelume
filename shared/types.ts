@@ -27,6 +27,8 @@ export interface Settings {
   langs: Lang[]
   /** Points for spending, or one stamp for each paid visit. */
   rewardMode: 'points' | 'visits'; rewardVisits: number
+  /** Emails about new bookings and orders. An empty address means the owner's own. */
+  alerts: boolean; alertEmail: string
 }
 export type Lang = 'ar' | 'ur' | 'hi' | 'fr' | 'es'
 export const LANGS: Record<Lang, { name: string; own: string; rtl?: boolean }> = { ar: { name: 'Arabic', own: 'العربية', rtl: true }, ur: { name: 'Urdu', own: 'اردو', rtl: true }, hi: { name: 'Hindi', own: 'हिन्दी' }, fr: { name: 'French', own: 'Français' }, es: { name: 'Spanish', own: 'Español' } }
@@ -75,13 +77,13 @@ export interface Takeaway { code: string; name: string; phone: string; pickupAt:
 export interface TakeawayPage { restaurant: PublicRestaurant; reason: string | null; menu: Menu; happy: HappyNow | null; refreshAt: number; now: number; asapAt: number | null; days: { date: string; times: string[] }[]; taxPct: number; reward: string | null }
 export interface Pickup { restaurant: PublicRestaurant; name: string; number: number; status: 'sent' | 'cooking' | 'ready' | 'collected' | 'declined' | 'cancelled'; pickupAt: number; asap: boolean; startsAt: number | null; order: Order; bill: Bill; tz: string; now: number; tr: Record<string, Translations | undefined> }
 export interface Member { phone: string; name: string; points: number; stamps: number; visits: number; spent: number; lastAt: number | null }
-export interface Booking { id: string; code: string; tableId: string; name: string; phone: string; party: number; startsAt: number; endsAt: number; status: 'booked' | 'seated' | 'cancelled' | 'noshow'; note: string }
+export interface Booking { id: string; code: string; tableId: string; name: string; phone: string; email: string | null; party: number; startsAt: number; endsAt: number; status: 'booked' | 'seated' | 'cancelled' | 'noshow'; note: string }
 export interface TableState { id: string; tone: Tone; visitId: string | null; seated: number; since: number | null; nextBooking: Booking | null }
 
 export interface StaffState {
   restaurant: Restaurant; plan: FloorPlan; tables: TableState[]; visits: Visit[]; calls: Call[]; bookings: Booking[]; queue: QueueEntry[]; happy: HappyNow | null; refreshAt: number; now: number; blocked: string | null
 }
-export interface PublicRestaurant { slug: string; name: string; tagline: string; color: string; currency: string; logo: string | null; address: string; phone: string; open: string; close: string; closedDays: number[]; closedDates: string[]; queueOn: boolean; takeawayOn: boolean; langs: Lang[] }
+export interface PublicRestaurant { slug: string; name: string; tagline: string; color: string; currency: string; logo: string | null; address: string; phone: string; open: string; close: string; closedDays: number[]; closedDates: string[]; queueOn: boolean; takeawayOn: boolean; langs: Lang[]; /** Whether guests can leave an address and get emails. */ emails: boolean }
 /** What an owner writes for the restaurant's public website. */
 export interface Site {
   on: boolean; food: boolean; theme: 'dark' | 'light'; headline: string; story: string; hero: string | null; photos: string[]; hoursNote: string

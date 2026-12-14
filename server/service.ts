@@ -175,7 +175,7 @@ export async function awardPoints(c: Ctx, rid: string, vid: string, amount: numb
 export const toCall = (x: Row): Call => ({ id: x.id, kind: x.kind, visitId: x.vid, tableId: x.tid, createdAt: x.created, assignedTo: x.assigned, assignedName: x.uname ?? null, assignedAt: x.assigned_at })
 export const callsOf = async (c: Ctx, rid: string, vid?: string) =>
   (await c.db.all('SELECT c.*, u.name uname FROM calls c LEFT JOIN users u ON u.id=c.assigned WHERE c.rid=? AND c.done IS NULL ORDER BY c.created', rid)).map(toCall).filter(x => !vid || x.visitId === vid)
-export const toBooking = (b: Row): Booking => ({ id: b.id, code: b.code, tableId: b.tid, name: b.name, phone: b.phone, party: b.party, startsAt: b.starts, endsAt: b.ends, status: b.status, note: b.note })
+export const toBooking = (b: Row): Booking => ({ id: b.id, code: b.code, tableId: b.tid, name: b.name, phone: b.phone, email: b.email, party: b.party, startsAt: b.starts, endsAt: b.ends, status: b.status, note: b.note })
 /** Every table with a booking that overlaps this time. */
 export const bookedTables = async (c: Ctx, rid: string, s: number, e: number) =>
   new Set((await c.db.all("SELECT tid FROM bookings WHERE rid=? AND status IN('booked','seated') AND starts<? AND ends>?", rid, e, s)).map(b => b.tid as string))

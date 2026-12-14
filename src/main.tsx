@@ -9,6 +9,7 @@ import { Problem, Spinner, ToastHost } from './lib/ui.tsx'
 
 const Landing = lazy(() => import('./site/Landing.tsx')), Account = lazy(() => import('./site/Account.tsx')), Demo = lazy(() => import('./site/Demo.tsx'))
 const Book = lazy(() => import('./site/Book.tsx')), BookingPage = lazy(() => import('./site/BookingPage.tsx')), Platform = lazy(() => import('./site/Platform.tsx'))
+const Forgot = lazy(() => import('./site/Password.tsx').then(m => ({ default: m.Forgot }))), Reset = lazy(() => import('./site/Password.tsx').then(m => ({ default: m.Reset })))
 const Queue = lazy(() => import('./site/Queue.tsx')), Wait = lazy(() => import('./site/Queue.tsx').then(m => ({ default: m.Wait })))
 const Order = lazy(() => import('./site/Order.tsx')), PickupPage = lazy(() => import('./site/Order.tsx').then(m => ({ default: m.PickupPage })))
 const Public = lazy(() => import('./site/Public.tsx'))
@@ -19,6 +20,8 @@ createRoot(document.getElementById('root')!).render(
     <Route path="/" element={<Landing />} />
     <Route path="/login" element={<Account key="in" mode="login" />} />
     <Route path="/signup" element={<Account key="up" mode="signup" />} />
+    <Route path="/forgot" element={<Forgot />} />
+    <Route path="/reset" element={<Reset />} />
     <Route path="/demo" element={<Demo />} />
     <Route path="/r/:slug" element={<Public />} />
     <Route path="/book/:slug" element={<Book />} />

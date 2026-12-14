@@ -1,8 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { readFileSync } from 'node:fs'
+import { waitUntil } from '@vercel/functions'
 import { getRequestListener } from '@hono/node-server'
 import { createApp } from './app.ts'
 import { CountedLimiter, CountedLive, type Ctx } from './core.ts'
+import { openPost } from './mail.ts'
 import { openSupabase } from './db-supabase.ts'
 import { ensurePlatform, seedDemo } from './setup.ts'
 import { siteHead } from './site.ts'
@@ -12,10 +14,12 @@ const page = readFileSync(new URL('./index.html', import.meta.url), 'utf8')
 
 // POSTGRES_URL is the name Supabase's own Vercel connection uses.
 const address = () => process.env.DATABASE_URL || process.env.POSTGRES_URL
-async function start() {
+async function start(host: string | undefined) {
   const url = address(); if (!url) return null
   const db = await openSupabase(url)
-  const ctx: Ctx = { db, live: new CountedLive(db), limit: new CountedLimiter(db), demo: process.env.DEMO !== 'off', secure: true, trustProxy: true }
+  // Vercel only passes on requests for this project's own addresses, so the host can be trusted when nothing else is set.
+  const site = (process.env.SITE_URL || `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL || host}`).replace(/\/$/, '')
+  const ctx: Ctx = { db, live: new CountedLive(db), limit: new CountedLimiter(db), demo: process.env.DEMO !== 'off', secure: true, trustProxy: true, post: openPost(process.env), site, later: p => waitUntil(p) }
   const { ADMIN_EMAIL: email, ADMIN_PASSWORD: pass } = process.env
   if (email && pass && pass.length >= 8) await ensurePlatform(ctx, email, pass)
   if (ctx.demo) await seedDemo(ctx, Infinity).catch(e => console.error('The demo could not be filled', e))
@@ -26,7 +30,7 @@ let ready: ReturnType<typeof start> | undefined
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
   const path = (req.url ?? '/').split('?')[0], isApi = /^\/(api|uploads)\//.test(path)
   // A failed start is tried again on the next request.
-  const app = await (ready ??= start()).catch(e => { console.error(e); ready = undefined; return null })
+  const app = await (ready ??= start(req.headers.host)).catch(e => { console.error(e); ready = undefined; return null })
   if (isApi) {
     if (app) return app.api(req, res)
     res.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
