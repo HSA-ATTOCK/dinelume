@@ -20,7 +20,7 @@ if (ctx.demo && !await ctx.db.get('SELECT 1 FROM restaurants WHERE demo=1 AND js
 
 const api = getRequestListener(createApp(ctx).fetch)
 const dist = resolve('dist')
-const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.json': 'application/json' }
+const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.json': 'application/json', '.jpg': 'image/jpeg', '.mp4': 'video/mp4', '.vtt': 'text/vtt; charset=utf-8' }
 const origin = (q: IncomingMessage) => `${ctx.secure || (ctx.trustProxy && q.headers['x-forwarded-proto'] === 'https') ? 'https' : 'http'}://${q.headers.host ?? 'localhost'}`
 const server = createServer()
 const vite = dev ? await (await import('vite')).createServer({ server: { middlewareMode: true, hmr: { server } }, appType: 'spa' }) : null
@@ -35,6 +35,13 @@ server.on('request', async (req, res) => {
     f = join(dist, 'index.html')
   }
   if (!existsSync(f)) { res.writeHead(500).end('Run npm run build first.'); return }
+  // Players ask for a film piece by piece, and iPhones refuse to play one that cannot be.
+  const size = statSync(f).size, part = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? '')
+  if (extname(f) === '.mp4' && part && +part[1] < size) {
+    const start = +part[1], end = Math.max(start, Math.min(size - 1, part[2] ? +part[2] : size - 1))
+    res.writeHead(206, { 'Content-Type': MIME['.mp4'], 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 })
+    return void createReadStream(f, { start, end }).on('error', () => res.destroy()).pipe(res)
+  }
   res.writeHead(200, { 'Content-Type': MIME[extname(f)] ?? 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'SAMEORIGIN', 'Referrer-Policy': 'same-origin', 'Cache-Control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache' })
   if (extname(f) === '.html') { const html = readFileSync(f, 'utf8'); res.end(await siteHead(ctx, path, origin(req), html).catch(() => html)) } else createReadStream(f).pipe(res)
 })

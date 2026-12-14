@@ -1,14 +1,15 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { PLANS, type PlanId } from '../shared/config.ts'
-import { Fail, toRestaurant } from './core.ts'
+import { Fail, id, toRestaurant } from './core.ts'
 import { body, currency, email, int, password, str, tz, type Env } from './input.ts'
 import * as S from './service.ts'
 import { createRestaurant, seedDemo } from './setup.ts'
 import { siteOf } from './site.ts'
 import type { Kit } from './app.ts'
 
-export function platformRoutes(app: Hono<Env>, { ctx, userOf }: Kit) {
+const contact = str(120).refine(s => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) || /^[+()\d\s.-]+$/.test(s) && s.replace(/\D/g, '').length >= 7, 'Enter a phone number or an email address we can reach you on.')
+
+export function platformRoutes(app: Hono<Env>, { ctx, ip, userOf }: Kit) {
   const { db } = ctx, p = new Hono<Env>()
   p.use('*', async (c, next) => { if ((await userOf(c))?.role !== 'platform') throw new Fail(401, 'Sign in with the platform login.'); await next() })
   p.get('/restaurants', async c => c.json((await db.all(`SELECT r.*, (SELECT COUNT(*) FROM tables WHERE rid=r.id AND live=1) tables, (SELECT COUNT(*) FROM orders WHERE rid=r.id AND created>?) orders,
@@ -19,11 +20,21 @@ export function platformRoutes(app: Hono<Env>, { ctx, userOf }: Kit) {
     return c.json({ ok: true })
   })
   p.post('/restaurants/:id', async c => {
-    const b = await body(c, z.object({ plan: z.enum(Object.keys(PLANS) as [PlanId, ...PlanId[]]), status: z.enum(['trial', 'active', 'paused']), extendDays: int(0, 365).default(0) })), r = await S.restaurantRow(ctx, c.req.param('id'))
-    await db.run('UPDATE restaurants SET plan=?,status=?,trial_ends=? WHERE id=?', b.plan, b.status, b.extendDays ? Math.max(Date.now(), r.trial_ends) + b.extendDays * 86400e3 : r.trial_ends, r.id)
+    const b = await body(c, z.object({ status: z.enum(['trial', 'active', 'paused']), extendDays: int(0, 365).default(0) })), r = await S.restaurantRow(ctx, c.req.param('id'))
+    await db.run('UPDATE restaurants SET status=?,trial_ends=? WHERE id=?', b.status, b.extendDays ? Math.max(Date.now(), r.trial_ends) + b.extendDays * 86400e3 : r.trial_ends, r.id)
     await S.bump(ctx, r.id)
     return c.json({ ok: true })
   })
+  p.get('/enquiries', async c => c.json(await db.all('SELECT id,restaurant,name,contact,tables,message,created FROM enquiries WHERE done IS NULL ORDER BY created DESC LIMIT 200')))
+  p.post('/enquiries/:id/done', async c => { await db.run('UPDATE enquiries SET done=? WHERE id=?', Date.now(), c.req.param('id')); return c.json({ ok: true }) })
   p.post('/demo/reset', async c => { await S.bump(ctx, await seedDemo(ctx)); return c.json({ ok: true }) })
   app.route('/api/platform', p)
+
+  /** Restaurants ask about a price here, and the seller gets back to them. */
+  app.post('/api/talk', async c => {
+    await ctx.limit.check('talk:' + ip(c), 5, 3600e3)
+    const b = await body(c, z.object({ restaurant: str(60, 2), name: str(60, 1), contact, tables: int(1, 999).nullable(), message: str(1000) }))
+    await db.run('INSERT INTO enquiries(id,restaurant,name,contact,tables,message,created) VALUES(?,?,?,?,?,?,?)', id(), b.restaurant, b.name, b.contact, b.tables, b.message, Date.now())
+    return c.json({ ok: true })
+  })
 }

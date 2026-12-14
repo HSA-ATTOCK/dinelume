@@ -103,11 +103,11 @@ export const DEFAULT_SETTINGS: Settings = {
   takeawayOn: false, takeawayLead: 20, langs: LANG_CODES, rewardMode: 'points', rewardVisits: 9,
 }
 export const toRestaurant = (r: Row): Restaurant => ({
-  id: r.id, slug: r.slug, name: r.name, tagline: r.tagline, color: r.color, currency: r.currency, logo: r.logo, plan: r.plan,
+  id: r.id, slug: r.slug, name: r.name, tagline: r.tagline, color: r.color, currency: r.currency, logo: r.logo,
   status: r.status, trialEnds: r.trial_ends, settings: { ...DEFAULT_SETTINGS, ...JSON.parse(r.settings) }, demo: !!r.demo,
 })
 export function blockedReason(r: Restaurant): string | null {
-  if (r.status === 'paused') return 'This subscription is paused.'
+  if (r.status === 'paused') return 'This restaurant is paused.'
   if (r.status === 'trial' && r.trialEnds < Date.now()) return 'The free trial has ended.'
   return null
 }

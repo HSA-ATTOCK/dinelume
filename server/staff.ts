@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import type { Role } from '../shared/types.ts'
 import type { FloorPlan } from '../shared/floor.ts'
-import { PLANS } from '../shared/config.ts'
+import { MOST } from '../shared/config.ts'
 import { toMinor } from '../shared/money.ts'
 import { dayIn, timeIn, zonedToUtc } from '../shared/time.ts'
 import { Fail, hashPass, id, token, toRestaurant } from './core.ts'
@@ -234,7 +234,7 @@ export function staffRoutes(app: Hono<Env>, { ctx, userOf, stream }: Kit) {
   })
   st.post('/floor', boss, async c => {
     const p = await body(c, planSchema) as FloorPlan, rid = c.get('rid')
-    await db.tx(async () => { await syncTables(ctx, rid, p, c.get('r').plan); await db.run('UPDATE restaurants SET floor=? WHERE id=?', JSON.stringify(p), rid) })
+    await db.tx(async () => { await syncTables(ctx, rid, p); await db.run('UPDATE restaurants SET floor=? WHERE id=?', JSON.stringify(p), rid) })
     return await done(c)
   })
   st.get('/qr', boss, async c => c.json(await db.all('SELECT id,label,seats,qr FROM tables WHERE rid=? AND live=1 ORDER BY CAST(label AS INTEGER),label', c.get('rid'))))
@@ -248,8 +248,8 @@ export function staffRoutes(app: Hono<Env>, { ctx, userOf, stream }: Kit) {
   st.post('/site', boss, noDemo, async c => { const b = await body(c, siteSchema); await db.run('UPDATE restaurants SET site=? WHERE id=?', JSON.stringify(b), c.get('rid')); return c.json(b) })
   st.get('/team', owner, async c => c.json(await db.all('SELECT id,name,email,role FROM users WHERE rid=? ORDER BY rowid', c.get('rid'))))
   st.post('/team', owner, noDemo, async c => {
-    const b = await body(c, z.object({ name: str(60, 1), email, password, role: z.enum(['manager', 'waiter', 'kitchen']) })), p = PLANS[c.get('r').plan]
-    if (Number((await db.get('SELECT COUNT(*) n FROM users WHERE rid=?', c.get('rid')))!.n) >= p.staff) throw new Fail(402, `Your ${p.name} plan covers ${p.staff} logins. Upgrade to add more.`)
+    const b = await body(c, z.object({ name: str(60, 1), email, password, role: z.enum(['manager', 'waiter', 'kitchen']) }))
+    if (Number((await db.get('SELECT COUNT(*) n FROM users WHERE rid=?', c.get('rid')))!.n) >= MOST.staff) throw new Fail(400, `You can have up to ${MOST.staff} logins.`)
     if (await db.get('SELECT 1 FROM users WHERE email=?', b.email)) throw new Fail(409, 'That email already has a login.')
     await db.run('INSERT INTO users(id,rid,email,name,pass,role) VALUES(?,?,?,?,?,?)', id(), c.get('rid'), b.email, b.name, hashPass(b.password), b.role)
     return c.json({ ok: true })

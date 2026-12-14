@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { AnimatePresence, motion } from 'motion/react'
-import { BRAND, PLANS, PLAN_CURRENCY, TRIAL_DAYS } from '../../shared/config.ts'
+import { BRAND, TRIAL_DAYS } from '../../shared/config.ts'
 import { SAMPLE_PLAN, type FloorPlan } from '../../shared/floor.ts'
 import { money } from '../../shared/money.ts'
 import { TONE_LABEL, type Tone } from '../../shared/types.ts'
@@ -10,6 +10,8 @@ import { Plan2D } from '../hall/Plan2D.tsx'
 import { DishArt } from '../lib/DishArt.tsx'
 import { Icon, StarShape } from '../lib/icons.tsx'
 import { Avatar, Logo, Segments, usePageTitle } from '../lib/ui.tsx'
+import { Film } from './Film.tsx'
+import { Talk } from './Talk.tsx'
 import './site.css'
 
 // Each table moves through a real dinner, offset so the room is always at different stages.
@@ -39,20 +41,23 @@ const clock = (h: number) => `${String(Math.floor(h)).padStart(2, '0')}:${String
 
 export default function Landing() {
   usePageTitle('')
+  useEffect(() => { if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView() }, [])
   const looks = useService(SAMPLE_PLAN), [step, setStep] = useState(0), [view, setView] = useState<'plan' | 'hall'>('plan'), [hour, setHour] = useState(18.25), [seat, setSeat] = useState<string | null>(null)
   return (
     <div className="site">
-      <header className="site-head"><Link to="/" aria-label={`${BRAND} home`}><Logo /></Link><nav><a href="#dinner">How it works</a><a href="#map">Your hall</a><a href="#price">Prices</a></nav><Link to="/login" className="btn btn-ghost small">Sign in</Link></header>
+      <header className="site-head"><Link to="/" aria-label={`${BRAND} home`}><Logo /></Link><nav><a href="#how">How it works</a><a href="#map">Your hall</a><a href="#talk">Talk to us</a></nav><Link to="/login" className="btn btn-ghost small">Sign in</Link></header>
 
       <section className="hero">
         <div className="hero-hall"><Hall plan={SAMPLE_PLAN} looks={looks} walkTo={[]} spin locked label="A sample restaurant hall in service" /></div>
         <div className="hero-text">
           <h1>See your whole restaurant at a glance</h1>
           <p>{BRAND} builds a live 3D copy of your own hall. Every table lights up with what it needs, from the first scan to the last bill.</p>
-          <div className="row wrap"><Link to="/demo" className="btn btn-main"><Icon n="eye" />Try the live demo</Link><Link to="/signup" className="btn btn-soft">Start a {TRIAL_DAYS}-day free trial</Link></div>
+          <div className="row wrap"><Link to="/demo" className="btn btn-main"><Icon n="eye" />Try the live demo</Link><a href="#talk" className="btn btn-soft">Talk to us</a></div>
           <ul className="legend">{(['ordering', 'cooking', 'eating', 'help', 'bill'] as Tone[]).map(t => <li key={t} className={`tone tone-${t}`}>{TONE_LABEL[t]}</li>)}</ul>
         </div>
       </section>
+
+      <Film />
 
       <section id="dinner" className="dinner">
         <div>
@@ -89,15 +94,11 @@ export default function Landing() {
         </ul>
       </section>
 
-      <section id="price" className="prices">
-        <h2>Pick the size of your room</h2>
-        <p className="dim">Every plan has every feature. Prices are per restaurant, per month.</p>
-        <div>{Object.entries(PLANS).map(([k, p]) => <article key={k} className={k === 'pro' ? 'pick' : ''}><h3>{p.name}</h3><p>{p.blurb}</p><strong className="num">{money(p.price * 100, PLAN_CURRENCY)}</strong><ul><li>Up to {p.tables} tables</li><li>{p.staff} staff logins</li><li>Unlimited orders and guests</li></ul><Link to="/signup" className={`btn wide ${k === 'pro' ? 'btn-main' : 'btn-soft'}`}>Start free trial</Link></article>)}</div>
-      </section>
+      <Talk />
 
       <section className="faq">
         <h2>Good to know</h2>
-        {[['Do guests need to install anything?', 'No. The table code opens in the phone browser. Staff can install it on their home screen if they like.'], ['What if a guest has no phone?', 'Staff can take the order on their own screen. It reaches the kitchen the same way.'], ['Can guests pay by card inside the app?', 'Not yet. Guests choose how to pay and a waiter takes it at the table, then marks it as received.'], ['Can someone order from home with an old code?', 'A waiter approves orders before the kitchen sees them, and you can replace any table code at any time.'], ['Which languages and currencies work?', 'Guests can order in English, Arabic, Urdu, Hindi, French or Spanish. Staff screens are in English. You can use any currency and time zone.']].map(([q, a]) => <details key={q}><summary>{q}<Icon n="plus" /></summary><p>{a}</p></details>)}
+        {[['How much does it cost?', 'There are no fixed prices. Tell us about your restaurant and we agree a price together.'], ['Can I try it first?', `Yes. The first ${TRIAL_DAYS} days are free, with every feature.`], ['Do guests need to install anything?', 'No. The table code opens in the phone browser. Staff can install it on their home screen if they like.'], ['What if a guest has no phone?', 'Staff can take the order on their own screen. It reaches the kitchen the same way.'], ['Can guests pay by card inside the app?', 'Not yet. Guests choose how to pay and a waiter takes it at the table, then marks it as received.'], ['Can someone order from home with an old code?', 'A waiter approves orders before the kitchen sees them, and you can replace any table code at any time.'], ['Which languages and currencies work?', 'Guests can order in English, Arabic, Urdu, Hindi, French or Spanish. Staff screens are in English. You can use any currency and time zone.']].map(([q, a]) => <details key={q}><summary>{q}<Icon n="plus" /></summary><p>{a}</p></details>)}
       </section>
       <footer className="site-foot"><Logo /><p>Walk through it as a guest, a waiter, a chef and an owner.</p><Link to="/demo" className="btn btn-main">Try the live demo</Link></footer>
     </div>

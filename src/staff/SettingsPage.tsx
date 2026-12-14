@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from 'react'
-import { PLANS } from '../../shared/config.ts'
 import { isClosed, WEEK, WEEKDAYS } from '../../shared/hours.ts'
 import { dayIn } from '../../shared/time.ts'
 import { Icon } from '../lib/icons.tsx'
@@ -17,7 +16,7 @@ export default function SettingsPage() {
   const hit = s.bookings.filter(x => x.status === 'booked' && isClosed(g, dayIn(x.startsAt, g.tz))).length
   const days = Math.max(0, Math.ceil((r.trialEnds - Date.now()) / 86400e3))
   return <Page title="Settings">
-    <section className="plan-now"><h2>{PLANS[r.plan].name} plan</h2><p>{r.status === 'trial' ? `${days} ${days === 1 ? 'day' : 'days'} left in your free trial.` : r.status === 'active' ? 'Your subscription is active.' : 'Your subscription is paused.'} {s.plan.tables.length} of {PLANS[r.plan].tables} tables used.</p></section>
+    <section className="plan-now"><h2>Your account</h2><p>{r.status === 'trial' ? `${days} ${days === 1 ? 'day' : 'days'} left in your free trial. To carry on after that, talk to us about a price.` : r.status === 'active' ? 'Your account is active.' : 'Your account is paused. Talk to us to carry on.'}</p></section>
     <form className="settings" onSubmit={save}>
       <section><h2>Your restaurant</h2><div className="fields"><Field label="Name"><input required minLength={2} maxLength={60} value={f.name} onChange={a('name')} /></Field><Field label="Short description"><input maxLength={80} value={f.tagline} onChange={a('tagline')} /></Field><Field label="Address"><input maxLength={160} value={g.address} onChange={b('address')} /></Field><Field label="Phone"><input maxLength={30} value={g.phone} onChange={b('phone')} /></Field>
         <div className="row wrap" style={{ gap: 20 }}><Field label="Brand colour"><input type="color" value={f.color} onChange={a('color')} /></Field><div className="field"><span>Logo</span><div className="row">{f.logo && <img src={f.logo} alt="Your logo" style={{ height: 48, borderRadius: 10 }} />}<label className="btn btn-soft small"><input type="file" accept="image/*" className="sr" onChange={e => { const x = e.target.files?.[0]; if (x) void act(async () => { const u = await api('/staff/upload', { data: await shrinkPhoto(x, 400) }); setF(v => ({ ...v, logo: u.url })) }) }} />{f.logo ? 'Change' : 'Upload'}</label>{f.logo && <Button small kind="ghost" onClick={() => setF(v => ({ ...v, logo: null }))}>Remove</Button>}</div></div></div></div></section>

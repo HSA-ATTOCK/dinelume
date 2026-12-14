@@ -22,11 +22,11 @@ npm start
 
 ## Make it yours
 
-`shared/config.ts` holds the product name, plan prices, plan limits and trial length. All prices are placeholders. If you change the name, also change it in `index.html` and `public/manifest.webmanifest`.
+`shared/config.ts` holds the product name and trial length. The site shows no prices: restaurants send a message and you agree a price with each one. If you change the name, also change it in `index.html` and `public/manifest.webmanifest`.
 
 ## Your own panel
 
-Sign in at `/login`. On Vercel, use the `ADMIN_EMAIL` and `ADMIN_PASSWORD` you set. On your own computer, the details are in `data/platform-login.txt` (created on first start). There you add restaurants, change plans, pause accounts, extend trials and reset the demo. Change the password after the first sign-in.
+Sign in at `/login`. On Vercel, use the `ADMIN_EMAIL` and `ADMIN_PASSWORD` you set. On your own computer, the details are in `data/platform-login.txt` (created on first start). There you see who wants to talk about a price, add restaurants, pause accounts, extend trials and reset the demo. Change the password after the first sign-in.
 
 ## Adding a restaurant's real hall
 

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../server/app.ts'
 import type { Ctx } from '../server/core.ts'
 import { testCtx } from './ctx.ts'
-import { seedDemo } from '../server/setup.ts'
+import { ensurePlatform, seedDemo } from '../server/setup.ts'
 import { siteHead } from '../server/site.ts'
 import type { GuestState, StaffState } from '../shared/types.ts'
 import { dayIn } from '../shared/time.ts'
@@ -300,6 +300,16 @@ describe('takeaway, languages, rewards and replay', () => {
     const o = await demo('owner'), m = (await o.ok('/staff/members')).find((x: any) => x.phone === '5550009999'); expect(m).toMatchObject({ stamps: 7, visits: 1, spent: 7350 })
     await o.ok('/staff/member/delete', { phone: '5550009999' }); expect((await o.ok('/staff/members')).some((x: any) => x.phone === '5550009999')).toBe(false)
     expect((await w.req('/staff/members')).s).toBe(403)
+  })
+  it('passes on a restaurant that wants to talk about a price', async () => {
+    const v = new Client(), ask = { restaurant: 'Olive Yard', name: 'Sam', contact: '+44 7700 900123', tables: 18, message: 'Two floors' }
+    for (const contact of ['call me', '12345', 'sam@']) expect((await v.req('/talk', { ...ask, contact })).s).toBe(400)
+    await v.ok('/talk', ask)
+    expect((await v.req('/platform/enquiries')).s).toBe(401); expect((await (await demo('owner')).req('/platform/enquiries')).s).toBe(401)
+    await ensurePlatform(ctx, 'seller@example.com', 'local-test-only'); await v.ok('/login', { email: 'seller@example.com', password: 'local-test-only' })
+    const [a, ...rest] = await v.ok('/platform/enquiries'); expect(a).toMatchObject(ask); expect(rest).toHaveLength(0)
+    await v.ok(`/platform/enquiries/${a.id}/done`, {}); expect(await v.ok('/platform/enquiries')).toHaveLength(0)
+    await v.ok('/talk', { ...ask, contact: 'sam@example.com', tables: null, message: '' }); expect((await v.req('/talk', ask)).s).toBe(429)
   })
   it('replays a real day without overlapping tables or private details', async () => {
     const o = await demo('owner'), d = await o.ok<ReplayDay>('/staff/replay'), seats = Object.fromEntries((await o.ok<StaffState>('/staff/state')).plan.tables.map(t => [t.id, t.seats]))

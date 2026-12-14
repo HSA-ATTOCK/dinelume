@@ -54,7 +54,7 @@ function Shell({ me, refreshMe, onOut }: { me: Me; refreshMe: () => void; onOut:
           <div className="side-foot"><span className="grow"><b>{me.name}</b><small className="dim">{{ owner: 'Owner', manager: 'Manager', waiter: 'Waiter', kitchen: 'Kitchen', platform: '' }[me.role]}</small></span><IconButton n={sound ? 'sound' : 'mute'} label={sound ? 'Turn sound off' : 'Turn sound on'} onClick={toggle} /><IconButton n="out" label="Sign out" onClick={onOut} /></div>
         </aside>
         <div className="staff-main">
-          {s.blocked && <p className="blocked" role="alert">{s.blocked} Guests cannot order until it is renewed. Your data is safe.</p>}
+          {s.blocked && <p className="blocked" role="alert">{s.blocked} Guests cannot order until it is back on. Your data is safe. <a href="/#talk">Talk to us</a></p>}
           <Suspense fallback={<Spinner />}><Routes>
             <Route index element={BOSS.includes(me.role) ? <Overview /> : <Navigate to={me.role === 'kitchen' ? '/app/kitchen' : '/app/floor'} replace />} />
             {HALL.includes(me.role) && <><Route path="floor" element={<Floor />} /><Route path="bookings" element={<Bookings />} /><Route path="takeaway" element={<Takeaways />} /></>}

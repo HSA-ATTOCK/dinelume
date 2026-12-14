@@ -1,5 +1,5 @@
 import { BLANK_PLAN, CAFE_PLAN, SAMPLE_PLAN, type FloorPlan } from '../shared/floor.ts'
-import { TRIAL_DAYS, PLANS, type PlanId } from '../shared/config.ts'
+import { MOST, TRIAL_DAYS } from '../shared/config.ts'
 import { EMPTY_SITE, type Site } from '../shared/types.ts'
 import type { Dish, Settings } from '../shared/types.ts'
 import { zonedToUtc, dayIn } from '../shared/time.ts'
@@ -8,8 +8,8 @@ import type { Stmt } from './db.ts'
 import { demoWords } from './demo-words.ts'
 import { acceptOrder, addDiner, menuOf, openVisit, placeOrder } from './service.ts'
 
-export async function syncTables(c: Ctx, rid: string, plan: FloorPlan, planId: PlanId) {
-  if (plan.tables.length > PLANS[planId].tables) throw new Fail(402, `Your ${PLANS[planId].name} plan covers ${PLANS[planId].tables} tables. Upgrade to add more.`)
+export async function syncTables(c: Ctx, rid: string, plan: FloorPlan) {
+  if (plan.tables.length > MOST.tables) throw new Fail(400, `A hall can have up to ${MOST.tables} tables.`)
   const keep = new Set(plan.tables.map(t => t.id))
   for (const t of await c.db.all('SELECT id,label FROM tables WHERE rid=? AND live=1', rid)) {
     if (keep.has(t.id)) continue
@@ -30,7 +30,7 @@ export async function createRestaurant(c: Ctx, n: NewRestaurant) {
     const plan = { hall: SAMPLE_PLAN, cafe: CAFE_PLAN, blank: BLANK_PLAN }[n.start ?? 'cafe']
     const s: Settings = { ...DEFAULT_SETTINGS, tz: n.tz }
     await c.db.run('INSERT INTO restaurants(id,slug,name,color,currency,plan,status,trial_ends,settings,floor,created) VALUES(?,?,?,?,?,?,?,?,?,?,?)', rid, slug, n.name, n.color ?? '#ff5a2b', n.currency, 'starter', 'trial', Date.now() + TRIAL_DAYS * 86400e3, JSON.stringify(s), JSON.stringify(plan), Date.now())
-    await syncTables(c, rid, plan, 'starter')
+    await syncTables(c, rid, plan)
     await c.db.batch(['Starters', 'Mains', 'Drinks', 'Desserts'].map((x, i): Stmt => ['INSERT INTO categories(id,rid,name,sort) VALUES(?,?,?,?)', id(), rid, x, i]))
     const uid = id()
     await c.db.run('INSERT INTO users(id,rid,email,name,pass,role) VALUES(?,?,?,?,?,?)', uid, rid, n.email, n.ownerName, hashPass(n.password), 'owner')
@@ -91,7 +91,7 @@ export async function seedDemo(c: Ctx, olderThan = -1): Promise<string> {
         await c.db.run('INSERT INTO users(id,rid,email,name,pass,role) VALUES(?,?,?,?,?,?)', id(), rid, `${id()}@demo.invalid`, name, hashPass(token()), role)
     }
     await c.db.batch(['visits', 'bookings', 'orders', 'calls', 'payments', 'reviews', 'members', 'queue', 'dishes', 'categories'].map((t): Stmt => [`DELETE FROM ${t} WHERE rid=?`, rid]))
-    await syncTables(c, rid, SAMPLE_PLAN, 'pro')
+    await syncTables(c, rid, SAMPLE_PLAN)
     // Rows are collected first and then sent together, which matters when the database is far away.
     const key: Record<string, string> = {}, rows: Stmt[] = []
     for (const l of Object.values(MENU)) for (const d of l) key[d.k] = id()

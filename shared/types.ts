@@ -1,5 +1,4 @@
 import type { FloorPlan } from './floor.ts'
-import type { PlanId } from './config.ts'
 
 export type Role = 'platform' | 'owner' | 'manager' | 'waiter' | 'kitchen'
 export type Tone = 'free' | 'booked' | 'ordering' | 'cooking' | 'eating' | 'help' | 'bill'
@@ -39,8 +38,10 @@ export interface HappyNow { name: string; pct: number; categories: string[]; to:
 export interface QueueEntry { id: string; name: string; phone: string; party: number; status: 'waiting' | 'called' | 'seated' | 'left'; createdAt: number; calledAt: number | null }
 export interface Restaurant {
   id: string; slug: string; name: string; tagline: string; color: string; currency: string; logo: string | null
-  plan: PlanId; status: 'trial' | 'active' | 'paused'; trialEnds: number; settings: Settings; demo: boolean
+  status: 'trial' | 'active' | 'paused'; trialEnds: number; settings: Settings; demo: boolean
 }
+/** A restaurant that wants to talk about a price. */
+export interface Enquiry { id: string; restaurant: string; name: string; contact: string; tables: number | null; message: string; created: number }
 export interface Size { name: string; price: number }
 export interface Art { kind: string; hue: number }
 export interface Dish {

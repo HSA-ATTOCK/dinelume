@@ -59,13 +59,6 @@
 .also { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 34px 40px; }
 .also svg { color: var(--accent); margin-bottom: 12px; } .also h3 { font-size: 1.15rem; margin-bottom: 4px; } .also p { color: var(--dim); }
 
-.prices > p { margin-top: 12px; }
-.prices > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); margin-top: 40px; border: 1px solid var(--line); border-radius: 26px; overflow: hidden; }
-.prices article { padding: 32px 28px; display: grid; gap: 14px; align-content: start; } .prices article + article { box-shadow: -1px -1px 0 var(--line); }
-.prices .pick { background: var(--raised); }
-.prices h3 { font-size: 1.3rem; } .prices article > p { color: var(--dim); min-height: 3em; }
-.prices strong { font: 650 2.6rem var(--display); letter-spacing: -.05em; }
-.prices li { padding: 5px 0; } .prices ul { margin-bottom: 10px; }
 .site .faq { padding-top: 0; }
 .faq details { border-bottom: 1px solid var(--line); max-width: 800px; } .faq h2 { margin-bottom: 26px; }
 .faq summary { display: flex; justify-content: space-between; gap: 16px; padding: 18px 0; font-weight: 600; font-size: 1.08rem; cursor: pointer; list-style: none; } .faq summary::-webkit-details-marker { display: none; }
@@ -114,3 +107,31 @@
 .try-view { height: min(74svh, 720px); position: relative; overflow: hidden; background: radial-gradient(50% 60% at 50% 52%, #4c2030, transparent 75%); } .try-view > .hall { position: absolute; inset: 0; }
 .try-bar { display: flex; align-items: center; gap: 20px 48px; padding: 20px var(--pad) 34px; background: var(--panel); } .try-bar label { flex: 1; display: flex; align-items: center; gap: 20px; } .try-bar label span { font: 650 1.7rem var(--display); letter-spacing: -.05em; min-width: 104px; } .try-bar .btn { white-space: nowrap; flex: none; } .try-bar .btn svg { flex: none; }
 @media (max-width: 860px) { .try-text { grid-template-columns: minmax(0, 1fr); } .try-view { height: min(60svh, 104vw); } .try-bar { flex-direction: column; align-items: stretch; } .try-bar .row { justify-content: space-between; } }
+
+/* the product film */
+.site .film { display: grid; gap: clamp(24px, 3vw, 40px); background: var(--panel); padding-bottom: 0; }
+.film-text { display: grid; gap: 14px; max-width: 62ch; }
+.film-text p { color: var(--dim); font-size: 1.1rem; }
+.film-view { position: relative; width: 100%; max-width: min(1240px, max(420px, 118svh)); aspect-ratio: 16 / 9; border-radius: clamp(14px, 2vw, 26px); overflow: hidden; background: var(--room); box-shadow: var(--shadow); }
+.film-view video { display: block; width: 100%; height: 100%; }
+.film-play { position: absolute; inset: 0; display: grid; place-content: end start; grid-auto-flow: column; align-items: center; gap: 16px; padding: clamp(16px, 3vw, 40px); text-align: left; background: linear-gradient(transparent 45%, #150c14d9); }
+.film-play span { display: grid; place-items: center; width: clamp(58px, 7vw, 84px); aspect-ratio: 1; border-radius: 50%; background: var(--brand); color: var(--on-brand); transition: transform .15s; }
+.film-play b { font-size: clamp(1.05rem, 1.6vw, 1.35rem); }
+.film-play:hover span { transform: scale(1.06); }
+.film-play:focus-visible { outline-offset: -6px; border-radius: inherit; }
+.film-parts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 20px; max-width: 1240px; }
+.film-parts button { display: flex; align-items: baseline; gap: 12px; width: 100%; min-height: 48px; padding: 12px 14px; border-radius: 12px; text-align: left; font-weight: 600; }
+.film-parts button span { color: var(--accent); min-width: 2.6em; }
+.film-parts button:hover { background: var(--raised); }
+.film-parts button[aria-current] { background: var(--high); }
+@media (max-width: 860px) { .film-parts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; } }
+@media (max-width: 560px) { .film-parts { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .film-play span { transition: none; } .film-play:hover span { transform: none; } }
+
+/* agreeing a price */
+.site .talk { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 480px); gap: clamp(32px, 7vw, 110px); align-items: start; }
+.talk > div:first-child { display: grid; gap: 18px; max-width: 52ch; } .talk > div:first-child p { color: var(--dim); font-size: 1.1rem; } .talk a { color: var(--accent); }
+.talk form, .talk-sent { background: var(--panel); border-radius: 26px; padding: clamp(22px, 3vw, 34px); } .talk-sent { display: grid; gap: 12px; justify-items: start; } .talk-sent svg { color: var(--eating); }
+@media (max-width: 860px) { .site .talk { grid-template-columns: minmax(0, 1fr); } }
+.asks { display: grid; gap: 10px; } .asks li { background: var(--panel); border-radius: 18px; padding: 16px 20px; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center; } .ask-text { margin-top: 8px; white-space: pre-line; overflow-wrap: anywhere; }
+@media (max-width: 700px) { .asks li { grid-template-columns: 1fr; } }
